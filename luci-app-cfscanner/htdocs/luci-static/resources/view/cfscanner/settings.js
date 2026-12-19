@@ -34,9 +34,6 @@ return view.extend({
 		o.default = '/api01';
 		o.rmempty = false;
 
-		s = m.section(form.NamedSection, 'main', 'cfscanner', _('Scan Parameters'));
-		s.anonymous = true;
-
 		o = s.option(form.Value, 'subnets', _('Subnet source'));
 		o.default = '/usr/share/cfscanner/cf.local.iplist';
 		o.description = _('A file path, single IP address, or CIDR range.');

@@ -4,6 +4,7 @@ PKG_NAME:=cfscanner
 PKG_VERSION:=1.6.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-3.0-only
+PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=avidemx
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
@@ -28,6 +29,7 @@ define Build/Prepare
 	test -s $(PKG_SOURCE_DIR)/files/cfscanner
 	$(INSTALL_BIN) $(PKG_SOURCE_DIR)/files/cfscanner $(PKG_BUILD_DIR)/cfscanner
 	$(INSTALL_DATA) $(PKG_SOURCE_DIR)/files/cf.local.iplist $(PKG_BUILD_DIR)/cf.local.iplist
+	$(INSTALL_DATA) $(PKG_SOURCE_DIR)/../LICENSE $(PKG_BUILD_DIR)/LICENSE
 endef
 
 define Build/Compile

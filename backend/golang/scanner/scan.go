@@ -67,23 +67,27 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 		defer os.Remove(xrayConfigPath)
 		listen, port, err := vpn.XRayReceiver(xrayConfigPath)
 		if err != nil {
-			logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not read Xray inbound", Cause: err.Error()}.Print()
+			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not read Xray inbound", Cause: err.Error()}
+			ld.Print()
 			return nil
 		}
 		proxies = vpn.ProxyBind(listen, port)
 		process, err = vpn.XRayInstance(xrayConfigPath)
 		if err != nil {
-			logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not start Xray", Cause: err.Error()}.Print()
+			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not start Xray", Cause: err.Error()}
+			ld.Print()
 			return nil
 		}
 		if err = utils.WaitForPort(listen, port, 5); err != nil {
 			_ = process.Instance.Close()
-			logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: err.Error()}.Print()
+			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: err.Error()}
+			ld.Print()
 			return nil
 		}
 		defer func() {
 			if closeErr := process.Instance.Close(); closeErr != nil {
-				logger.ScannerManage{Status: logger.ErrorStatus, Message: "Failed to stop Xray", Cause: closeErr.Error()}.Print()
+				ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Failed to stop Xray", Cause: closeErr.Error()}
+				ld.Print()
 			}
 		}()
 	}
