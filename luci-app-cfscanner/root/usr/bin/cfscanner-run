@@ -1,0 +1,5 @@
+#!/bin/sh
+
+LOG_FILE=/var/log/cfscanner/scan.log
+mkdir -p /var/log/cfscanner
+exec /usr/bin/cfscanner "$@" >> "$LOG_FILE" 2>&1
