@@ -8,7 +8,7 @@ PKG_LICENSE_FILES:=LICENSE
 PKG_MAINTAINER:=avidemx
 
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_NAME)-$(PKG_VERSION)
-PKG_SOURCE_DIR:=$(abspath $(dir $(lastword $(MAKEFILE_LIST))))
+CFSCANNER_PKG_DIR:=$(CURDIR)
 
 include $(INCLUDE_DIR)/package.mk
 
@@ -26,10 +26,10 @@ endef
 
 define Build/Prepare
 	$(INSTALL_DIR) $(PKG_BUILD_DIR)
-	test -s $(PKG_SOURCE_DIR)/files/cfscanner
-	$(INSTALL_BIN) $(PKG_SOURCE_DIR)/files/cfscanner $(PKG_BUILD_DIR)/cfscanner
-	$(INSTALL_DATA) $(PKG_SOURCE_DIR)/files/cf.local.iplist $(PKG_BUILD_DIR)/cf.local.iplist
-	$(INSTALL_DATA) $(PKG_SOURCE_DIR)/../LICENSE $(PKG_BUILD_DIR)/LICENSE
+	test -s $(CFSCANNER_PKG_DIR)/files/cfscanner
+	$(INSTALL_BIN) $(CFSCANNER_PKG_DIR)/files/cfscanner $(PKG_BUILD_DIR)/cfscanner
+	$(INSTALL_DATA) $(CFSCANNER_PKG_DIR)/files/cf.local.iplist $(PKG_BUILD_DIR)/cf.local.iplist
+	$(INSTALL_DATA) $(CFSCANNER_PKG_DIR)/../LICENSE $(PKG_BUILD_DIR)/LICENSE
 endef
 
 define Build/Compile
