@@ -1,0 +1,120 @@
+name: Build OpenWrt packages
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/openwrt-luci-integration
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: OpenWrt ${{ matrix.release }} / ${{ matrix.arch }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - release: 24.10.8
+            extension: ipk
+            arch: x86_64
+            goarch: amd64
+          - release: 24.10.8
+            extension: ipk
+            arch: aarch64_generic
+            goarch: arm64
+          - release: 24.10.8
+            extension: ipk
+            arch: aarch64_cortex-a53
+            goarch: arm64
+          - release: 24.10.8
+            extension: ipk
+            arch: arm_cortex-a7_neon-vfpv4
+            goarch: arm
+            goarm: '7'
+          - release: 24.10.8
+            extension: ipk
+            arch: mipsel_24kc
+            goarch: mipsle
+            gomips: softfloat
+          - release: 25.12.6
+            extension: apk
+            arch: x86_64
+            goarch: amd64
+          - release: 25.12.6
+            extension: apk
+            arch: aarch64_generic
+            goarch: arm64
+          - release: 25.12.6
+            extension: apk
+            arch: aarch64_cortex-a53
+            goarch: arm64
+          - release: 25.12.6
+            extension: apk
+            arch: arm_cortex-a7_neon-vfpv4
+            goarch: arm
+            goarm: '7'
+          - release: 25.12.6
+            extension: apk
+            arch: mipsel_24kc
+            goarch: mipsle
+            gomips: softfloat
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Cross-compile CFScanner
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.goarch }}
+          GOARM: ${{ matrix.goarm || '' }}
+          GOMIPS: ${{ matrix.gomips || '' }}
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod tidy
+          GOOS=linux CGO_ENABLED=0 GOARCH="$GOARCH" GOARM="$GOARM" GOMIPS="$GOMIPS" \
+            go build -trimpath -ldflags="-s -w -buildid=" -o ../../cfscanner/files/cfscanner .
+
+      - name: Build OpenWrt packages
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: ${{ matrix.arch }}-${{ matrix.release }}
+          FEEDNAME: cfscanner
+          PACKAGES: cfscanner luci-app-cfscanner
+          V: s
+
+      - name: Collect and verify packages
+        shell: bash
+        env:
+          EXPECTED_EXT: ${{ matrix.extension }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find bin/packages -type f -name "*.$EXPECTED_EXT" \
+            \( -name '*cfscanner*' -o -name '*luci-app-cfscanner*' \) \
+            -exec cp -v {} dist/ \;
+          test "$(find dist -maxdepth 1 -type f -name "*.$EXPECTED_EXT" | wc -l)" -ge 2
+          find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: cfscanner-${{ matrix.release }}-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

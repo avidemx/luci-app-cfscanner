@@ -103,7 +103,7 @@ func run() *cobra.Command {
 			if config.Worker.Vpn {
 				vpn.XRayVersion()
 			}
-			fmt.Printf("Starting to scan %v%d%v IPS.\n\n", utils.Colors.OKGREEN, numberIPS, utils.Colors.ENDC)
+			fmt.Printf("Starting to scan %d IPs.\n\n", numberIPS)
 			// Begin scanning process
 			scanner.Start(config, config.Worker, bigIPList, threadsCount)
 

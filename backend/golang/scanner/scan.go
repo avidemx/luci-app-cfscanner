@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-"
 )
 
 var (
@@ -65,6 +64,7 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 	if Worker.Vpn {
 		// create config for desired ip
 		xrayConfigPath := vpn.XRayConfig(ip, &Config)
+		defer os.Remove(xrayConfigPath)
 		listen, port, err := vpn.XRayReceiver(xrayConfigPath)
 		if err != nil {
 			logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not read Xray inbound", Cause: err.Error()}.Print()
@@ -92,7 +92,7 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 		// Fronting test
 
 		if Config.Config.DoFrontingTest {
-			fronting := speedtest.FrontingTest(ip, proxies, time.Duration(Config.Config.FrontingTimeout)*time.Second)
+			fronting := speedtest.FrontingTest(ip, proxies, time.Duration(Config.Config.FrontingTimeout*float64(time.Second)))
 
 			if !fronting {
 				return nil
@@ -130,7 +130,7 @@ func uploader(ip string, Upload *config.Upload, proxies map[string]string, resul
 	var err error
 	nBytes := Upload.MinUlSpeed * 1000 * Upload.MaxUlTime
 	metrics.uploadSpeed, metrics.uploadLatency, err = speedtest.UploadSpeedTest(int(nBytes), proxies,
-		time.Duration(Upload.MaxUlLatency)*time.Second)
+		time.Duration(Upload.MaxUlLatency*float64(time.Second)))
 
 	if err != nil {
 		ld := logger.ScannerManage{
@@ -177,7 +177,7 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 	var err error
 
 	metrics.downloadSpeed, metrics.downloadLatency, err = speedtest.DownloadSpeedTest(int(nBytes), proxies,
-		time.Duration(Download.MaxDlLatency)*time.Second)
+		time.Duration(Download.MaxDlLatency*float64(time.Second)))
 
 	if err != nil {
 		ld := logger.ScannerManage{
@@ -355,7 +355,7 @@ func Start(C config.Configuration, Worker config.Worker, ipList []string, thread
 	}
 }
 
-func saveResults(values [][]string, savePath string, sort bool) error {
+func saveResults(values [][]string, savePath string, shouldSort bool) error {
 	// clean the values and make sure the first element is integer
 	for i := 0; i < len(values); i++ {
 		ms, err := strconv.Atoi(strings.TrimSuffix(values[i][0], " ms"))
@@ -365,7 +365,7 @@ func saveResults(values [][]string, savePath string, sort bool) error {
 		values[i][0] = strconv.Itoa(ms)
 	}
 
-	if sort {
+	if shouldSort {
 		sort.Slice(values, func(i, j int) bool {
 			left, _ := strconv.Atoi(values[i][0])
 			right, _ := strconv.Atoi(values[j][0])

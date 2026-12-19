@@ -2,6 +2,7 @@ package vpn
 
 import (
 	"encoding/json"
+	"os"
 	"fmt"
 	// The following are necessary as they register handlers in their init functions.
 
@@ -126,17 +127,21 @@ func XRayReceiver(configPath string) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-
 	defer xrayConfFile.Close()
 
-	var xrayConf map[string]interface{}
-	err = json.NewDecoder(xrayConfFile).Decode(&xrayConf)
-	if err != nil {
+	var xrayConf struct {
+		Inbounds []struct {
+			Listen string `json:"listen"`
+			Port   int    `json:"port"`
+		} `json:"inbounds"`
+	}
+	if err := json.NewDecoder(xrayConfFile).Decode(&xrayConf); err != nil {
 		return "", 0, err
 	}
+	if len(xrayConf.Inbounds) == 0 || xrayConf.Inbounds[0].Listen == "" ||
+		xrayConf.Inbounds[0].Port < 1 || xrayConf.Inbounds[0].Port > 65535 {
+		return "", 0, fmt.Errorf("invalid Xray SOCKS inbound configuration")
+	}
 
-	xrayListen := xrayConf["inbounds"].([]interface{})[0].(map[string]interface{})["listen"].(string)
-	xrayPort := int(xrayConf["inbounds"].([]interface{})[0].(map[string]interface{})["port"].(float64))
-
-	return xrayListen, xrayPort, nil
+	return xrayConf.Inbounds[0].Listen, xrayConf.Inbounds[0].Port, nil
 }
