@@ -37,7 +37,7 @@ func DownloadSpeedTest(nBytes int, proxies map[string]string, timeout time.Durat
 
 	// Set up client
 	client := &http.Client{
-		Timeout:   timeout * time.Second,
+		Timeout: timeout,
 		Transport: &http.Transport{Proxy: http.ProxyURL(proxy)},
 	}
 

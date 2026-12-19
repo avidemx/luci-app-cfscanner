@@ -26,7 +26,7 @@ func UploadSpeedTest(nBytes int, proxies map[string]string, timeout time.Duratio
 	}
 
 	client := &http.Client{
-		Timeout:   timeout * time.Second,
+		Timeout: timeout,
 		Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}
 
 	resp, err := client.Do(req)

@@ -40,7 +40,7 @@ func FrontingTest(ip string, proxies map[string]string, timeout time.Duration) b
 	req.Host = "speed.cloudflare.com"
 
 	client := &http.Client{
-		Timeout: timeout * time.Second,
+		Timeout: timeout,
 		Transport: &http.Transport{Proxy: http.ProxyURL(proxy),
 			TLSClientConfig: &tls.Config{
 				ServerName:         "speed.cloudflare.com",
