@@ -24,8 +24,117 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Eq '^PKG_RELEASE:=2$' luci-app-cfscanner/Makefile
-          ! grep -q 'LUCI_PKGARCH:=all' luci-app-cfscanner/Makefile
+          grep -Eq '^PKG_RELEASE:=2
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Test Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod download
+          go test ./...
+
+      - name: Cross-compile CFScanner into the LuCI package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin
+          GOOS=linux CGO_ENABLED=0 GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w -buildid=" \
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          file ../../luci-app-cfscanner/root/usr/bin/cfscanner
+
+      - name: Build unified OpenWrt 25.12.6 package
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: x86_64-25.12.6
+          FEEDNAME: cfscanner
+          PACKAGES: luci-app-cfscanner
+          V: s
+
+      - name: Collect and verify single r2 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find bin/packages -type f -name 'luci-app-cfscanner_*_x86_64.apk' \
+            -exec cp -v {} dist/ \;
+          test "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
+          find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload unified r2 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-cfscanner-r2-openwrt-25.12.6-x86_64
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+ luci-app-cfscanner/Makefile
+          grep -Eq '^LUCI_PKGARCH:=\$\(ARCH_PACKAGES\)
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Test Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod download
+          go test ./...
+
+      - name: Cross-compile CFScanner into the LuCI package
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin
+          GOOS=linux CGO_ENABLED=0 GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w -buildid=" \
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          file ../../luci-app-cfscanner/root/usr/bin/cfscanner
+
+      - name: Build unified OpenWrt 25.12.6 package
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: x86_64-25.12.6
+          FEEDNAME: cfscanner
+          PACKAGES: luci-app-cfscanner
+          V: s
+
+      - name: Collect and verify single r2 APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find bin/packages -type f -name 'luci-app-cfscanner_*_x86_64.apk' \
+            -exec cp -v {} dist/ \;
+          test "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
+          find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload unified r2 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-cfscanner-r2-openwrt-25.12.6-x86_64
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+ luci-app-cfscanner/Makefile
+          ! grep -q '+cfscanner' luci-app-cfscanner/Makefile
           test ! -f cfscanner/Makefile
 
       - name: Set up Go
