@@ -41,13 +41,69 @@ emit_results() {
 	json_dump
 }
 
+stop_scanner() {
+	local attempt=0 pids=''
+
+	/etc/init.d/cfscanner stop >/dev/null 2>&1
+
+	# Wait for procd's normal stop to finish before using a targeted fallback.
+	while [ "$attempt" -lt 40 ]; do
+		pids="$(pidof cfscanner 2>/dev/null || true)"
+		[ -z "$pids" ] && return 0
+		sleep 0.25
+		attempt=$((attempt + 1))
+	done
+
+	pids="$(pidof cfscanner 2>/dev/null || true)"
+	[ -n "$pids" ] && kill -TERM $pids 2>/dev/null || true
+
+	attempt=0
+	while [ "$attempt" -lt 20 ]; do
+		pids="$(pidof cfscanner 2>/dev/null || true)"
+		[ -z "$pids" ] && return 0
+		sleep 0.25
+		attempt=$((attempt + 1))
+	done
+
+	pids="$(pidof cfscanner 2>/dev/null || true)"
+	[ -n "$pids" ] && kill -KILL $pids 2>/dev/null || true
+	sleep 0.2
+	pids="$(pidof cfscanner 2>/dev/null || true)"
+	[ -z "$pids" ]
+}
+
 emit_action() {
 	local action="$1" message="$2" ok=0
+
 	if /etc/init.d/cfscanner "$action" >/dev/null 2>&1; then
 		ok=1
 	else
 		message="Service request failed; check configuration and logs"
 	fi
+
+	json_init
+	json_add_boolean ok "$ok"
+	json_add_string message "$message"
+	json_dump
+}
+
+emit_stop() {
+	local ok=0
+	if stop_scanner; then
+		ok=1
+	else
+		message="Scanner process could not be stopped"
+	fi
+	json_init
+	json_add_boolean ok "$ok"
+	json_add_string message "${message:-Scanner stopped}"
+	json_dump
+}
+
+emit_clear_logs() {
+	local ok=0 message='Recent logs cleared'
+	mkdir -p "${LOG_FILE%/*}" && : > "$LOG_FILE" && ok=1
+	[ "$ok" = "1" ] || message="Unable to clear the log file"
 	json_init
 	json_add_boolean ok "$ok"
 	json_add_string message "$message"
@@ -56,7 +112,7 @@ emit_action() {
 
 case "$1" in
 	list)
-		echo '{"status":{},"results":{},"logs":{},"start":{},"stop":{}}'
+		echo '{"status":{},"results":{},"logs":{},"start":{},"stop":{},"clear_logs":{}}'
 		;;
 	call)
 		case "$2" in
@@ -64,7 +120,8 @@ case "$1" in
 			results) emit_results ;;
 			logs) emit_logs ;;
 			start) emit_action start "Scan start requested" ;;
-			stop) emit_action stop "Scan stop requested" ;;
+			stop) emit_stop ;;
+			clear_logs) emit_clear_logs ;;
 			*) echo '{"error":"unknown method"}'; exit 1 ;;
 		esac
 		;;
