@@ -302,9 +302,6 @@ export class CFScannerService {
   }
 
   private validateStartConfig(cfg: ScannerSettings): string | null {
-    if (cfg.enabled !== '1') {
-      return 'Scanner is disabled in configuration';
-    }
     if (cfg.protocol === 'vmess' || cfg.protocol === 'vless') {
       if (!UUID_REGEX.test(cfg.uuid)) {
         return 'VMess/VLESS requires a valid UUID';

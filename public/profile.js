@@ -18,7 +18,6 @@
 
   function populateForm(settings) {
     loadedSettings = settings;
-    document.getElementById('field-enabled').checked = settings.enabled === '1';
     document.getElementById('field-protocol').value = settings.protocol || 'vmess';
     document.getElementById('field-uuid').value = settings.uuid || '';
     document.getElementById('field-host').value = settings.host || '';
@@ -28,7 +27,7 @@
 
   function readForm() {
     return {
-      enabled: document.getElementById('field-enabled').checked ? '1' : '0',
+      enabled: '1',
       protocol: document.getElementById('field-protocol').value,
       uuid: document.getElementById('field-uuid').value.trim(),
       host: document.getElementById('field-host').value.trim(),

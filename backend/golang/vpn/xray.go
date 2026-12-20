@@ -75,12 +75,13 @@ func FindExternalXray() string {
 func XRayInstance(configPath string) (ScanWorker, error) {
 	if extPath := FindExternalXray(); extPath != "" {
 		cmd := exec.Command(extPath, "run", "-c", configPath)
+		errBuf := &limitedBuffer{max: 1024}
 		cmd.Stdout = io.Discard
-		cmd.Stderr = io.Discard
+		cmd.Stderr = errBuf
 		if err := cmd.Start(); err != nil {
 			return ScanWorker{}, fmt.Errorf("failed to start external xray (%s): %w", extPath, err)
 		}
-		return ScanWorker{Cmd: cmd}, nil
+		return ScanWorker{Cmd: cmd, stderr: errBuf}, nil
 	}
 
 	config, err := LoadConfig(configPath)

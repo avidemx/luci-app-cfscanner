@@ -39,7 +39,7 @@ jobs:
           set -euo pipefail
           test -f luci-app-cfscanner/Makefile
           test -f backend/golang/go.mod
-          test "$(sed -n 's/^PKG_RELEASE:=//p' luci-app-cfscanner/Makefile)" = "4"
+          test "$(sed -n 's/^PKG_RELEASE:=//p' luci-app-cfscanner/Makefile)" = "5"
           test "$(sed -n 's/^LUCI_PKGARCH:=//p' luci-app-cfscanner/Makefile)" = '$(ARCH_PACKAGES)'
           grep -q 'call BuildPackage' luci-app-cfscanner/Makefile
           test ! -f cfscanner/Makefile

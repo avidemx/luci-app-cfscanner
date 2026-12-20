@@ -56,10 +56,6 @@ return view.extend({
 		s.anonymous = true;
 		s.addremove = false;
 
-		o = s.option(form.Flag, 'enabled', _('Enable scanner service'));
-		o.default = '1';
-		o.rmempty = false;
-
 		o = s.option(form.ListValue, 'protocol', _('Protocol'));
 		o.value('vmess', 'VMess');
 		o.value('trojan', 'Trojan');

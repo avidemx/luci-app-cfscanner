@@ -28,11 +28,6 @@ is_decimal() {
 
 start_service() {
 	config_load "$CONFIG"
-	config_get enabled main enabled 1
-	[ "$enabled" = "1" ] || {
-		logger -t cfscanner "Scanner is disabled in UCI configuration"
-		return 1
-	}
 
 	config_get protocol main protocol vmess
 	config_get uuid main uuid
@@ -113,35 +108,57 @@ start_service() {
 		[ -n "$1" ] && printf '%s\n' "$1" >> "$ACTIVE_SUBNETS.tmp"
 	}
 
+	split_cidr_tokens() {
+		awk '{
+			gsub(/[,\r\t ]+/, "\n")
+			print
+		}' | sed '/^[[:space:]]*$/d'
+	}
+
+	uci_mode="$(uci -q get cfscanner.main.subnet_source_mode 2>/dev/null || true)"
+	[ -n "$uci_mode" ] && subnet_source_mode="$uci_mode"
+
 	case "$subnet_source_mode" in
 		cloudflare)
-			config_list_foreach main selected_cloudflare_cidrs append_selected_cidr
-			if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
-				config_get selected_raw main selected_cloudflare_cidrs ''
-				[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+			selected_raw="$(uci -q get cfscanner.main.selected_cloudflare_cidrs 2>/dev/null || true)"
+			if [ -n "$selected_raw" ]; then
+				printf '%s\n' "$selected_raw" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
+			else
+				config_list_foreach main selected_cloudflare_cidrs append_selected_cidr
+				if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
+					config_get selected_raw main selected_cloudflare_cidrs
+					[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
+				fi
 			fi
 			if [ ! -s "$ACTIVE_SUBNETS.tmp" ] && [ -r /usr/share/cfscanner/cf.local.iplist ]; then
 				cat /usr/share/cfscanner/cf.local.iplist > "$ACTIVE_SUBNETS.tmp"
 			fi
 			;;
 		cloudfront)
-			config_list_foreach main selected_cloudfront_cidrs append_selected_cidr
-			if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
-				config_get selected_raw main selected_cloudfront_cidrs ''
-				[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+			selected_raw="$(uci -q get cfscanner.main.selected_cloudfront_cidrs 2>/dev/null || true)"
+			if [ -n "$selected_raw" ]; then
+				printf '%s\n' "$selected_raw" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
+			else
+				config_list_foreach main selected_cloudfront_cidrs append_selected_cidr
+				if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
+					config_get selected_raw main selected_cloudfront_cidrs
+					[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
+				fi
 			fi
 			if [ ! -s "$ACTIVE_SUBNETS.tmp" ] && [ -r /usr/share/cfscanner/cloudfront.local.iplist ]; then
 				cat /usr/share/cfscanner/cloudfront.local.iplist > "$ACTIVE_SUBNETS.tmp"
 			fi
 			;;
 		manual)
-			printf '%s\n' "$manual_subnets" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+			uci_manual="$(uci -q get cfscanner.main.manual_subnets 2>/dev/null || true)"
+			[ -n "$uci_manual" ] && manual_subnets="$uci_manual"
+			printf '%s\n' "$manual_subnets" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
 			;;
 		*)
 			if [ -n "$subnets" ] && [ -r "$subnets" ]; then
 				cat "$subnets" > "$ACTIVE_SUBNETS.tmp"
 			elif [ -n "$subnets" ]; then
-				printf '%s\n' "$subnets" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+				printf '%s\n' "$subnets" | split_cidr_tokens > "$ACTIVE_SUBNETS.tmp"
 			fi
 			;;
 	esac
@@ -191,4 +208,8 @@ start_service() {
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance
+}
+
+boot() {
+	return 0
 }

@@ -2,15 +2,50 @@ package vpn
 
 import (
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/xtls/xray-core/core"
 )
 
+type limitedBuffer struct {
+	mu  sync.Mutex
+	buf []byte
+	max int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.buf) < b.max {
+		remain := b.max - len(b.buf)
+		if len(p) > remain {
+			b.buf = append(b.buf, p[:remain]...)
+		} else {
+			b.buf = append(b.buf, p...)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.buf)
+}
+
 type ScanWorker struct {
 	Instance *core.Instance
 	Cmd      *exec.Cmd
+	stderr   *limitedBuffer
+}
+
+func (w ScanWorker) Stderr() string {
+	if w.stderr == nil {
+		return ""
+	}
+	return w.stderr.String()
 }
 
 func (w ScanWorker) Close() error {
@@ -90,7 +125,7 @@ type WSSettings struct {
 
 type TLSSettings struct {
 	ServerName    string   `json:"serverName"`
-	AllowInsecure bool     `json:"allowInsecure,omitempty"`
+	AllowInsecure bool     `json:"allowInsecure"`
 	Fingerprint   string   `json:"fingerprint,omitempty"`
 	Alpn          []string `json:"alpn,omitempty"`
 }

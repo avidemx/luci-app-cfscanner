@@ -1,5 +1,4 @@
 config cfscanner 'main'
-	option enabled '1'
 	option protocol 'vmess'
 	option uuid ''
 	option host ''

@@ -137,17 +137,15 @@ return view.extend({
 		}
 
 		uci.set('cfscanner', 'main', 'subnet_source_mode', this.mode);
-		if (cfSelected.length)
+		if (this.mode === 'cloudflare') {
 			uci.set('cfscanner', 'main', 'selected_cloudflare_cidrs', cfSelected.join(','));
-		else
-			uci.unset('cfscanner', 'main', 'selected_cloudflare_cidrs');
-
-		if (frontSelected.length)
-			uci.set('cfscanner', 'main', 'selected_cloudfront_cidrs', frontSelected.join(','));
-		else
 			uci.unset('cfscanner', 'main', 'selected_cloudfront_cidrs');
-
-		uci.set('cfscanner', 'main', 'manual_subnets', this.manualText);
+		} else if (this.mode === 'cloudfront') {
+			uci.set('cfscanner', 'main', 'selected_cloudfront_cidrs', frontSelected.join(','));
+			uci.unset('cfscanner', 'main', 'selected_cloudflare_cidrs');
+		} else {
+			uci.set('cfscanner', 'main', 'manual_subnets', this.manualText);
+		}
 
 		var savedSummary = this.mode === 'cloudflare'
 			? cfSelected.length + ' Cloudflare CIDRs'

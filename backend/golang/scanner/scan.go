@@ -80,7 +80,11 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 		}
 		if err = utils.WaitForPort(listen, port, 5); err != nil {
 			_ = process.Close()
-			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: err.Error()}
+			cause := err.Error()
+			if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
+				cause = fmt.Sprintf("%s (xray stderr: %s)", cause, xrayErr)
+			}
+			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: cause}
 			ld.Print()
 			return nil
 		}
