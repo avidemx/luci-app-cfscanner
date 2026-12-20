@@ -28,6 +28,7 @@ jobs:
           test "$(sed -n 's/^LUCI_PKGARCH:=//p' luci-app-cfscanner/Makefile)" = '$(ARCH_PACKAGES)'
           ! grep -Fq '+cfscanner' luci-app-cfscanner/Makefile
           test ! -f cfscanner/Makefile
+          grep -Fq '# call BuildPackage - OpenWrt buildroot signature' luci-app-cfscanner/Makefile
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
