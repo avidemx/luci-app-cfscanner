@@ -141,10 +141,17 @@ return view.extend({
 
 		uci.set('cfscanner', 'main', 'manual_subnets', this.manualText);
 
+		var savedSummary = this.mode === 'cloudflare'
+			? cfSelected.length + ' Cloudflare CIDRs'
+			: (this.mode === 'cloudfront' ? frontSelected.length + ' CloudFront CIDRs' : 'Manual Input');
+
 		return uci.save().then(function() {
 			return uci.apply();
 		}).then(function() {
-			ui.addNotification(null, E('p', {}, _('Subnet Source saved.')));
+			uci.unload('cfscanner');
+			return uci.load('cfscanner');
+		}).then(function() {
+			ui.addNotification(null, E('p', {}, _('Subnet Source saved: ') + savedSummary + '.'));
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, _('Unable to save Subnet Source: ') + err));
 		});

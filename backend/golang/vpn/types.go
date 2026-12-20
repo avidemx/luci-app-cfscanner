@@ -89,8 +89,10 @@ type WSSettings struct {
 }
 
 type TLSSettings struct {
-	ServerName    string `json:"serverName"`
-	AllowInsecure bool   `json:"allowInsecure,omitempty"`
+	ServerName    string   `json:"serverName"`
+	AllowInsecure bool     `json:"allowInsecure,omitempty"`
+	Fingerprint   string   `json:"fingerprint,omitempty"`
+	Alpn          []string `json:"alpn,omitempty"`
 }
 
 type StreamSettings struct {

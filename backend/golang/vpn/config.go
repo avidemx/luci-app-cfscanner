@@ -63,7 +63,9 @@ func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 			Path: C.Config.WsHeaderPath,
 		},
 		TLSSettings: TLSSettings{
-			ServerName: serverName,
+			ServerName:  serverName,
+			Fingerprint: "chrome",
+			Alpn:        []string{"http/1.1"},
 		},
 	}
 

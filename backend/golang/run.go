@@ -103,6 +103,17 @@ func run() *cobra.Command {
 			if config.Worker.Vpn {
 				vpn.XRayVersion()
 			}
+			var loadedSubnets []string
+			for _, entry := range LIST {
+				if trimmed := strings.TrimSpace(entry); trimmed != "" {
+					loadedSubnets = append(loadedSubnets, trimmed)
+				}
+			}
+			if len(loadedSubnets) <= 20 {
+				fmt.Printf("Active Subnets (%d entries): %s\n", len(loadedSubnets), strings.Join(loadedSubnets, ", "))
+			} else {
+				fmt.Printf("Active Subnets (%d entries)\n", len(loadedSubnets))
+			}
 			fmt.Printf("Starting to scan %d IPs.\n\n", numberIPS)
 			// Begin scanning process
 			scanner.Start(config, config.Worker, bigIPList, threadsCount)
