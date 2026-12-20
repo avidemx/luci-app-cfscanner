@@ -2,6 +2,7 @@ package speedtest
 
 import (
 	utils "CFScanner/utils"
+	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -15,6 +16,11 @@ import (
 
 // FrontingTest conducts a fronting test on an ip and return true if status 200 is received
 func FrontingTest(ip string, proxies map[string]string, timeout time.Duration) bool {
+	return FrontingTestContext(context.Background(), ip, proxies, timeout)
+}
+
+// FrontingTestContext conducts a cancellable fronting test on an ip.
+func FrontingTestContext(ctx context.Context, ip string, proxies map[string]string, timeout time.Duration) bool {
 
 	var success = false
 
@@ -32,7 +38,7 @@ func FrontingTest(ip string, proxies map[string]string, timeout time.Duration) b
 		compatibleIP = ip
 	}
 
-	req, err := http.NewRequest("GET", fmt.Sprintf("https://%s", compatibleIP), nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", fmt.Sprintf("https://%s", compatibleIP), nil)
 	if err != nil {
 		fmt.Printf("Error creating request for IP %s: %v\n", ip, err)
 		return false
@@ -52,6 +58,9 @@ func FrontingTest(ip string, proxies map[string]string, timeout time.Duration) b
 	resp, err := client.Do(req)
 
 	if err != nil {
+		if ctx.Err() != nil {
+			return false
+		}
 		switch err := err.(type) {
 		case net.Error:
 			if err.Timeout() {

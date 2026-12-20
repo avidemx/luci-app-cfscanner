@@ -4,7 +4,13 @@
 
 LOG_FILE=/var/log/cfscanner/scan.log
 RESULT_DIR=/var/lib/cfscanner/results
-PID_FILE=/var/run/cfscanner/cfscanner.pid
+RUN_DIR=/var/run/cfscanner
+STATE_DIR=$RUN_DIR/state
+PID_FILE=$RUN_DIR/cfscanner.pid
+RESUME_FLAG=$RUN_DIR/resume.flag
+CHECKPOINT_FILE=$STATE_DIR/checkpoint.json
+REMAINING_FILE=$STATE_DIR/remaining.iplist
+PROGRESS_FILE=$STATE_DIR/progress.json
 CF_SUBNET_FILE=/usr/share/cfscanner/cf.local.iplist
 CLOUDFRONT_SUBNET_FILE=/usr/share/cfscanner/cloudfront.local.iplist
 
@@ -45,7 +51,9 @@ scanner_pids() {
 }
 
 emit_status() {
-	local running=0 successes=0 total=0 pids=''
+	local running=0 paused=0 scanned=0 successes=0 total=0 pids='' msg='Scanner stopped'
+	local cp_paused='' cp_scanned='' cp_succ='' cp_total=''
+	local pr_scanned='' pr_succ='' pr_total=''
 	pids="$(scanner_pids)"
 	[ -n "$pids" ] && running=1
 
@@ -53,17 +61,55 @@ emit_status() {
 		rm -f "$PID_FILE"
 	fi
 
-	if [ -r "$LOG_FILE" ]; then
+	if [ "$running" = "0" ] && [ -r "$CHECKPOINT_FILE" ] && [ -r "$REMAINING_FILE" ]; then
+		json_cleanup
+		if json_load_file "$CHECKPOINT_FILE" 2>/dev/null; then
+			json_get_var cp_paused paused
+			json_get_var cp_scanned scanned_ips
+			json_get_var cp_succ successful_ips
+			json_get_var cp_total total_ips
+		fi
+		json_cleanup
+		if [ "$cp_paused" = "1" ] || [ "$cp_paused" = "true" ]; then
+			paused=1
+			[ -n "$cp_scanned" ] && scanned="$cp_scanned"
+			[ -n "$cp_succ" ] && successes="$cp_succ"
+			[ -n "$cp_total" ] && total="$cp_total"
+		fi
+	elif [ -r "$PROGRESS_FILE" ]; then
+		json_cleanup
+		if json_load_file "$PROGRESS_FILE" 2>/dev/null; then
+			json_get_var pr_scanned scanned_ips
+			json_get_var pr_succ successful_ips
+			json_get_var pr_total total_ips
+		fi
+		json_cleanup
+		[ -n "$pr_scanned" ] && scanned="$pr_scanned"
+		[ -n "$pr_succ" ] && successes="$pr_succ"
+		[ -n "$pr_total" ] && total="$pr_total"
+	fi
+
+	if [ "$total" = "0" ] && [ -r "$LOG_FILE" ]; then
 		successes="$(grep -c '\[OK\]' "$LOG_FILE" 2>/dev/null || true)"
 		total="$(sed -n 's/.*Starting to scan \([0-9][0-9]*\) IPs\..*/\1/p' "$LOG_FILE" | head -n 1)"
 	fi
+	[ -n "$scanned" ] || scanned=0
 	[ -n "$successes" ] || successes=0
 	[ -n "$total" ] || total=0
+
+	if [ "$running" = "1" ]; then
+		msg='Scan running'
+	elif [ "$paused" = "1" ]; then
+		msg='Scan paused'
+	fi
+
 	json_init
 	json_add_boolean running "$running"
+	json_add_boolean paused "$paused"
+	json_add_int scanned "$scanned"
 	json_add_int successful "$successes"
 	json_add_int total "$total"
-	json_add_string message "$([ "$running" = "1" ] && echo 'Scan running' || echo 'Scanner stopped')"
+	json_add_string message "$msg"
 	json_dump
 }
 
@@ -123,13 +169,67 @@ stop_scanner() {
 	return 0
 }
 
-emit_action() {
-	local action="$1" message="$2" ok=0
-
-	if /etc/init.d/cfscanner "$action" >/dev/null 2>&1; then
+emit_start() {
+	local ok=0 message='Scan start requested'
+	if [ -n "$(scanner_pids)" ]; then
 		ok=1
+		message='Scan is already running'
 	else
-		message="Service request failed; check configuration and logs"
+		rm -f "$RESUME_FLAG" "$CHECKPOINT_FILE" "$REMAINING_FILE" "$PROGRESS_FILE"
+		if /etc/init.d/cfscanner start >/dev/null 2>&1; then
+			ok=1
+		else
+			message='Service request failed; check configuration and logs'
+		fi
+	fi
+
+	json_init
+	json_add_boolean ok "$ok"
+	json_add_string message "$message"
+	json_dump
+}
+
+emit_pause() {
+	local ok=0 message='Scan paused' pids='' attempt=0
+	pids="$(scanner_pids)"
+	if [ -z "$pids" ]; then
+		message='Scanner is not running'
+	else
+		kill -USR1 $pids 2>/dev/null || true
+		attempt=0
+		while [ "$attempt" -lt 24 ]; do
+			pids="$(scanner_pids)"
+			if [ -z "$pids" ] && [ -r "$CHECKPOINT_FILE" ] && [ -r "$REMAINING_FILE" ]; then
+				ok=1
+				break
+			fi
+			sleep 0.25
+			attempt=$((attempt + 1))
+		done
+		[ "$ok" = "1" ] || message='Scanner could not be paused cleanly'
+	fi
+
+	json_init
+	json_add_boolean ok "$ok"
+	json_add_string message "$message"
+	json_dump
+}
+
+emit_resume() {
+	local ok=0 message='Scan resume requested'
+	if [ -n "$(scanner_pids)" ]; then
+		ok=1
+		message='Scan is already running'
+	elif [ ! -r "$CHECKPOINT_FILE" ] || [ ! -r "$REMAINING_FILE" ]; then
+		message='No paused scan available to resume'
+	else
+		mkdir -p "$RUN_DIR" && : > "$RESUME_FLAG"
+		if /etc/init.d/cfscanner start >/dev/null 2>&1; then
+			ok=1
+		else
+			rm -f "$RESUME_FLAG"
+			message='Service request failed; check configuration and logs'
+		fi
 	fi
 
 	json_init
@@ -141,6 +241,7 @@ emit_action() {
 emit_stop() {
 	local ok=0 message='Scanner stopped'
 	if stop_scanner; then
+		rm -f "$RESUME_FLAG" "$CHECKPOINT_FILE" "$REMAINING_FILE" "$PROGRESS_FILE"
 		ok=1
 	else
 		message="Scanner process could not be stopped"
@@ -344,7 +445,7 @@ emit_xray_update() {
 
 case "$1" in
 	list)
-		echo '{"status":{},"results":{},"logs":{},"subnets":{},"xray_status":{},"xray_update":{},"start":{},"stop":{},"clear_logs":{}}'
+		echo '{"status":{},"results":{},"logs":{},"subnets":{},"xray_status":{},"xray_update":{},"start":{},"pause":{},"resume":{},"stop":{},"clear_logs":{}}'
 		;;
 	call)
 		case "$2" in
@@ -354,7 +455,9 @@ case "$1" in
 			subnets) emit_subnets ;;
 			xray_status) emit_xray_status ;;
 			xray_update) emit_xray_update ;;
-			start) emit_action start "Scan start requested" ;;
+			start) emit_start ;;
+			pause) emit_pause ;;
+			resume) emit_resume ;;
 			stop) emit_stop ;;
 			clear_logs) emit_clear_logs ;;
 			*) echo '{"error":"unknown method"}'; exit 1 ;;

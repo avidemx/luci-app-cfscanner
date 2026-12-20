@@ -74,6 +74,8 @@ export class CFScannerService {
   private settings: ScannerSettings;
 
   private running = false;
+  private paused = false;
+  private scanned = 0;
   private successful = 0;
   private total = 0;
   private logs: string[] = [];
@@ -81,6 +83,10 @@ export class CFScannerService {
   private resultFile = '';
   private abortController: AbortController | null = null;
   private scanPromise: Promise<void> | null = null;
+  private pauseRequested = false;
+  private pausedGenerator: Generator<string> | null = null;
+  private pausedRequeue: string[] = [];
+  private accumulatedElapsedMs = 0;
 
   constructor() {
     this.cloudflareCatalog = loadCidrOptions(CLOUDFLARE_SUBNET_FILE);
@@ -106,7 +112,9 @@ export class CFScannerService {
       manual_subnets: '',
       tries: '1',
       shuffle: '1',
+      serial_speedtest: '1',
       download_speed: '50',
+      download_size: '0',
       download_time: '2',
       download_latency: '3',
       upload: '0',
@@ -207,6 +215,12 @@ export class CFScannerService {
       threads: typeof input.threads === 'string' ? input.threads.trim() : String(input.threads ?? this.settings.threads),
       tries: typeof input.tries === 'string' ? input.tries.trim() : String(input.tries ?? this.settings.tries),
       shuffle: input.shuffle === '0' ? '0' : input.shuffle === '1' ? '1' : this.settings.shuffle,
+      serial_speedtest:
+        input.serial_speedtest === '0'
+          ? '0'
+          : input.serial_speedtest === '1'
+            ? '1'
+            : this.settings.serial_speedtest,
       fronting: input.fronting === '1' ? '1' : input.fronting === '0' ? '0' : this.settings.fronting,
       fronting_timeout:
         typeof input.fronting_timeout === 'string'
@@ -216,6 +230,10 @@ export class CFScannerService {
         typeof input.download_speed === 'string'
           ? input.download_speed.trim()
           : String(input.download_speed ?? this.settings.download_speed),
+      download_size:
+        typeof input.download_size === 'string'
+          ? input.download_size.trim() || '0'
+          : String(input.download_size ?? this.settings.download_size),
       download_time:
         typeof input.download_time === 'string'
           ? input.download_time.trim()
@@ -270,6 +288,9 @@ export class CFScannerService {
     }
     if (!isUint(cfg.tries) || Number(cfg.tries) < 1 || Number(cfg.tries) > 10) {
       return 'Tries must be between 1 and 10';
+    }
+    if (!isDecimal(cfg.download_size) || Number(cfg.download_size) < 0) {
+      return `Invalid numeric scan option (download_size): ${cfg.download_size}`;
     }
     const decimals: Array<[string, string]> = [
       ['download_speed', cfg.download_speed],
@@ -361,9 +382,11 @@ export class CFScannerService {
   public getStatus(): StatusResponse {
     return {
       running: this.running,
+      paused: this.paused,
+      scanned: this.scanned,
       successful: this.successful,
       total: this.total,
-      message: this.running ? 'Scan running' : 'Scanner stopped',
+      message: this.running ? 'Scan running' : this.paused ? 'Scan paused' : 'Scanner stopped',
     };
   }
 
@@ -374,7 +397,13 @@ export class CFScannerService {
 
   public getResults(): ResultsResponse {
     const sorted = [...this.results].sort((a, b) => a.latencyMs - b.latencyMs).slice(0, MAX_RESULTS_DISPLAY);
-    const content = sorted.map((r) => `${r.latencyMs} ${r.ip}`).join('\n');
+    const content = sorted
+      .map((r) => {
+        const dlKbps = ((r.meanDownloadSpeed * 1000) / 8).toFixed(2);
+        const ulKbps = r.meanUploadSpeed >= 0 ? ((r.meanUploadSpeed * 1000) / 8).toFixed(2) : '-';
+        return `${r.latencyMs} ${r.ip} ${dlKbps} ${ulKbps}`;
+      })
+      .join('\n');
     return {
       content,
       file: this.resultFile,
@@ -410,11 +439,17 @@ export class CFScannerService {
     const controller = new AbortController();
     this.abortController = controller;
     this.running = true;
+    this.paused = false;
+    this.pauseRequested = false;
+    this.scanned = 0;
     this.successful = 0;
     this.total = parsed.totalIps;
     this.results = [];
     this.logs = [];
     this.resultFile = formatResultFilename();
+    this.pausedGenerator = iterateIps(parsed, cfg.shuffle === '1');
+    this.pausedRequeue = [];
+    this.accumulatedElapsedMs = 0;
 
     const dlLatencySec = Number(cfg.download_latency);
     const dlTimeSec = Number(cfg.download_time);
@@ -431,7 +466,10 @@ export class CFScannerService {
     this.appendLog(`Subnet Source : ${cfg.subnet_source_mode} (${subnetData.lines.length} entries)`);
     this.appendLog(`Upload Test : ${cfg.upload === '1'}`);
     this.appendLog(`Fronting Request Test : ${cfg.fronting === '1'}`);
+    const rawDlSize = Number(cfg.download_size);
+    const effectiveDlSizeKB = rawDlSize > 0 ? rawDlSize : Number(cfg.download_speed);
     this.appendLog(`Minimum Download Speed : ${cfg.download_speed}`);
+    this.appendLog(`Download Size Per IP : ${effectiveDlSizeKB} KB`);
     this.appendLog(`Maximum Download Time : ${cfg.download_time}`);
     this.appendLog(`Minimum Upload Speed : ${cfg.upload_speed}`);
     this.appendLog(`Maximum Upload Time : ${cfg.upload_time}`);
@@ -445,6 +483,7 @@ export class CFScannerService {
     this.appendLog(`Effective Upload Total Timeout : ${ulTimeSec + ulLatencySec + HTTP_SETUP_GRACE_MS / 1000}s`);
     this.appendLog(`Number of Tries : ${cfg.tries}`);
     this.appendLog(`Shuffling : ${cfg.shuffle === '1'}`);
+    this.appendLog(`Per-IP Speedtest : ${cfg.serial_speedtest === '1'}`);
     this.appendLog(`Total Threads : ${cfg.threads}`);
     this.appendLog('-------------------------------------');
     this.appendLog(
@@ -453,24 +492,72 @@ export class CFScannerService {
     this.appendLog(`Starting to scan ${parsed.totalIps} IPs.`);
     this.appendLog('');
 
-    this.scanPromise = this.runScanLoop(cfg, parsed, controller.signal);
+    this.scanPromise = this.runScanLoop(cfg, controller.signal);
     return { ok: true, message: 'Scan start requested' };
   }
 
-  public async stop(): Promise<ActionResponse> {
-    if (!this.running && !this.abortController) {
-      return { ok: true, message: 'Scanner stopped' };
+  public async pause(): Promise<ActionResponse> {
+    if (!this.running || !this.abortController) {
+      return { ok: false, message: 'Scanner is not running' };
     }
 
-    this.abortController?.abort();
+    this.pauseRequested = true;
+    this.abortController.abort();
     if (this.scanPromise) {
       try {
         await this.scanPromise;
       } catch {
-        // Scan cancellation is expected.
+        // Expected on pause abort.
+      }
+    }
+    return { ok: true, message: 'Scan paused' };
+  }
+
+  public resume(): ActionResponse {
+    if (this.running) {
+      return { ok: true, message: 'Scan is already running' };
+    }
+    if (!this.paused || !this.pausedGenerator) {
+      return { ok: false, message: 'No paused scan available to resume' };
+    }
+
+    const cfg = this.getSettings();
+    const validationError = this.validateStartConfig(cfg);
+    if (validationError) {
+      return { ok: false, message: validationError };
+    }
+
+    const controller = new AbortController();
+    this.abortController = controller;
+    this.running = true;
+    this.paused = false;
+    this.pauseRequested = false;
+
+    this.appendLog('');
+    this.appendLog(
+      `${formatTimestamp()} INFO Resuming scan: ${this.scanned}/${this.total} IPs already scanned (${this.successful} OK)...`
+    );
+
+    this.scanPromise = this.runScanLoop(cfg, controller.signal);
+    return { ok: true, message: 'Scan resume requested' };
+  }
+
+  public async stop(): Promise<ActionResponse> {
+    this.pauseRequested = false;
+    if (this.running && this.abortController) {
+      this.abortController.abort();
+      if (this.scanPromise) {
+        try {
+          await this.scanPromise;
+        } catch {
+          // Scan cancellation is expected.
+        }
       }
     }
     this.running = false;
+    this.paused = false;
+    this.pausedGenerator = null;
+    this.pausedRequeue = [];
     this.abortController = null;
     this.scanPromise = null;
     return { ok: true, message: 'Scanner stopped' };
@@ -478,7 +565,6 @@ export class CFScannerService {
 
   private async runScanLoop(
     cfg: ScannerSettings,
-    parsed: ReturnType<typeof parseSubnetLines>,
     signal: AbortSignal
   ): Promise<void> {
     const startMs = Date.now();
@@ -487,46 +573,93 @@ export class CFScannerService {
     const doFronting = cfg.fronting === '1';
     const frontingTimeoutMs = Math.max(100, Number(cfg.fronting_timeout) * 1000);
     const minDlSpeedKbps = Number(cfg.download_speed);
+    const dlSizeKB = Number(cfg.download_size) > 0 ? Number(cfg.download_size) : minDlSpeedKbps;
     const maxDlTimeSec = Number(cfg.download_time);
     const maxDlLatencySec = Number(cfg.download_latency);
     const doUpload = cfg.upload === '1';
     const minUlSpeedKbps = Number(cfg.upload_speed);
     const maxUlTimeSec = Number(cfg.upload_time);
     const maxUlLatencySec = Number(cfg.upload_latency);
+    const serialSpeedtest = cfg.serial_speedtest === '1';
 
-    const ipGen = iterateIps(parsed, cfg.shuffle === '1');
+    let speedLock: Promise<void> = Promise.resolve();
+    const withSpeedLock = async <T>(fn: () => Promise<T>): Promise<T> => {
+      if (!serialSpeedtest) {
+        return fn();
+      }
+      const previous = speedLock;
+      let release!: () => void;
+      speedLock = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await previous;
+      try {
+        return await fn();
+      } finally {
+        release();
+      }
+    };
+
     const portNum = Math.max(1, Math.min(65535, Number(cfg.port) || 443));
+
+    const pullNextIp = (): string | undefined => {
+      if (signal.aborted) return undefined;
+      if (this.pausedRequeue.length > 0) {
+        return this.pausedRequeue.shift();
+      }
+      if (!this.pausedGenerator) return undefined;
+      const next = this.pausedGenerator.next();
+      return next.done ? undefined : next.value;
+    };
 
     const worker = async () => {
       while (!signal.aborted) {
-        const next = ipGen.next();
-        if (next.done) break;
-        const ip = next.value;
+        const ip = pullNextIp();
+        if (!ip) break;
 
-        await this.scanSingleIp(ip, {
+        const outcome = await this.scanSingleIp(ip, {
           port: portNum,
           tries,
           doFronting,
           frontingTimeoutMs,
           minDlSpeedKbps,
+          dlSizeKB,
           maxDlTimeSec,
           maxDlLatencySec,
           doUpload,
           minUlSpeedKbps,
           maxUlTimeSec,
           maxUlLatencySec,
+          withSpeedLock,
           signal,
         });
+        if (outcome === 'aborted' && this.pauseRequested) {
+          this.pausedRequeue.push(ip);
+        }
       }
     };
 
     try {
       await Promise.all(Array.from({ length: threads }, () => worker()));
-      const elapsedSec = ((Date.now() - startMs) / 1000).toFixed(2);
+      this.accumulatedElapsedMs += Date.now() - startMs;
+      const elapsedSec = (this.accumulatedElapsedMs / 1000).toFixed(2);
       this.appendLog('');
       if (signal.aborted) {
-        this.appendLog(`${formatTimestamp()} INFO Scan stopped by user after ${elapsedSec}s`);
+        if (this.pauseRequested) {
+          this.paused = true;
+          this.appendLog(
+            `${formatTimestamp()} [PAUSED] Progress saved: ${this.scanned}/${this.total} IPs scanned (${this.successful} OK). Click Resume to continue.`
+          );
+        } else {
+          this.paused = false;
+          this.pausedGenerator = null;
+          this.pausedRequeue = [];
+          this.appendLog(`${formatTimestamp()} INFO Scan stopped by user after ${elapsedSec}s`);
+        }
       } else {
+        this.paused = false;
+        this.pausedGenerator = null;
+        this.pausedRequeue = [];
         this.appendLog(`Sorted IPS Written in : ${this.resultFile}`);
         this.appendLog(`Time Elapse : ${elapsedSec}s`);
       }
@@ -534,6 +667,7 @@ export class CFScannerService {
       this.appendLog(`${formatTimestamp()} ERROR Scanner loop failed: ${(err as Error).message}`);
     } finally {
       this.running = false;
+      this.pauseRequested = false;
       this.abortController = null;
       this.scanPromise = null;
     }
@@ -547,21 +681,24 @@ export class CFScannerService {
       doFronting: boolean;
       frontingTimeoutMs: number;
       minDlSpeedKbps: number;
+      dlSizeKB: number;
       maxDlTimeSec: number;
       maxDlLatencySec: number;
       doUpload: boolean;
       minUlSpeedKbps: number;
       maxUlTimeSec: number;
       maxUlLatencySec: number;
+      withSpeedLock: <T>(fn: () => Promise<T>) => Promise<T>;
       signal: AbortSignal;
     }
-  ): Promise<void> {
+  ): Promise<'completed' | 'aborted'> {
     const tcpTimeoutMs = Math.min(1500, Math.max(300, opts.frontingTimeoutMs));
     const tcp = await tcpReachabilityCheck(ip, opts.port, tcpTimeoutMs, opts.signal);
-    if (opts.signal.aborted) return;
+    if (opts.signal.aborted) return 'aborted';
     if (!tcp.ok) {
       this.appendLog(`${formatTimestamp()} FAIL ${ip.padEnd(15)} ${tcp.reason ?? 'TCP Connect Error'}`);
-      return;
+      this.scanned += 1;
+      return 'completed';
     }
 
     const dlSpeeds: number[] = [];
@@ -569,90 +706,98 @@ export class CFScannerService {
     const ulSpeeds: number[] = [];
     const ulLatenciesMs: number[] = [];
 
-    for (let i = 0; i < opts.tries; i++) {
-      if (opts.signal.aborted) return;
+    const outcome = await opts.withSpeedLock(async (): Promise<'pass' | 'fail' | 'aborted'> => {
+      for (let i = 0; i < opts.tries; i++) {
+        if (opts.signal.aborted) return 'aborted';
 
-      if (opts.doFronting) {
-        const front = await frontingTest(ip, opts.frontingTimeoutMs, opts.signal);
-        if (opts.signal.aborted) return;
-        if (!front.ok) {
-          this.appendLog(`${formatTimestamp()} FAIL ${ip.padEnd(15)} ${front.reason ?? 'Fronting test failed'}`);
-          return;
+        if (opts.doFronting) {
+          const front = await frontingTest(ip, opts.frontingTimeoutMs, opts.signal);
+          if (opts.signal.aborted) return 'aborted';
+          if (!front.ok) {
+            this.appendLog(`${formatTimestamp()} FAIL ${ip.padEnd(15)} ${front.reason ?? 'Fronting test failed'}`);
+            return 'fail';
+          }
         }
-      }
 
-      const dlBytes = Math.max(1000, Math.floor(opts.minDlSpeedKbps * 1000 * opts.maxDlTimeSec));
-      const dlHeaderTimeoutMs = Math.floor(opts.maxDlLatencySec * 1000) + HTTP_SETUP_GRACE_MS;
-      const dlTotalTimeoutMs = Math.floor((opts.maxDlTimeSec + opts.maxDlLatencySec) * 1000) + HTTP_SETUP_GRACE_MS;
+        const dlBytes = Math.max(1000, Math.floor(opts.dlSizeKB * 1000));
+        const dlHeaderTimeoutMs = Math.floor(opts.maxDlLatencySec * 1000) + HTTP_SETUP_GRACE_MS;
+        const dlTotalTimeoutMs = Math.floor((opts.maxDlTimeSec + opts.maxDlLatencySec) * 1000) + HTTP_SETUP_GRACE_MS;
 
-      let dlSpeedMbps = 0;
-      let dlLatencySec = 0;
-      try {
-        const dl = await downloadSpeedTest(ip, dlBytes, dlHeaderTimeoutMs, dlTotalTimeoutMs, opts.signal);
-        dlSpeedMbps = dl.speedMbps;
-        dlLatencySec = dl.latencySec;
-      } catch (err) {
-        if (opts.signal.aborted) return;
-        this.appendLog(`${formatTimestamp()} FAIL ${ip} Download Error ${(err as Error).message}`);
-        return;
-      }
-
-      if (dlLatencySec >= opts.maxDlLatencySec) {
-        this.appendLog(
-          `${formatTimestamp()} FAIL ${ip} High Download latency ${dlLatencySec.toFixed(4)} s > ${opts.maxDlLatencySec.toFixed(4)} s`
-        );
-        return;
-      }
-
-      const dlSpeedKbps = (dlSpeedMbps / 8) * 1000;
-      if (dlSpeedKbps <= opts.minDlSpeedKbps) {
-        this.appendLog(
-          `${formatTimestamp()} FAIL ${ip} Download too slow ${dlSpeedKbps.toFixed(4)} kBps < ${opts.minDlSpeedKbps.toFixed(4)} kBps`
-        );
-        return;
-      }
-
-      dlSpeeds.push(dlSpeedMbps);
-      dlLatenciesMs.push(Math.round(dlLatencySec * 1000));
-
-      let ulSpeedMbps = 0;
-      let ulLatencySec = 0;
-      if (opts.doUpload) {
-        const ulBytes = Math.max(1000, Math.floor(opts.minUlSpeedKbps * 1000 * opts.maxUlTimeSec));
-        const ulHeaderTimeoutMs = Math.floor(opts.maxUlLatencySec * 1000) + HTTP_SETUP_GRACE_MS;
-        const ulTotalTimeoutMs = Math.floor((opts.maxUlTimeSec + opts.maxUlLatencySec) * 1000) + HTTP_SETUP_GRACE_MS;
-
+        let dlSpeedMbps = 0;
+        let dlLatencySec = 0;
         try {
-          const ul = await uploadSpeedTest(ip, ulBytes, ulHeaderTimeoutMs, ulTotalTimeoutMs, opts.signal);
-          ulSpeedMbps = ul.speedMbps;
-          ulLatencySec = ul.latencySec;
+          const dl = await downloadSpeedTest(ip, dlBytes, dlHeaderTimeoutMs, dlTotalTimeoutMs, opts.signal);
+          dlSpeedMbps = dl.speedMbps;
+          dlLatencySec = dl.latencySec;
         } catch (err) {
-          if (opts.signal.aborted) return;
-          this.appendLog(`${formatTimestamp()} FAIL ${ip} Upload Error ${(err as Error).message}`);
-          return;
+          if (opts.signal.aborted) return 'aborted';
+          this.appendLog(`${formatTimestamp()} FAIL ${ip} Download Error ${(err as Error).message}`);
+          return 'fail';
         }
 
-        if (ulLatencySec >= opts.maxUlLatencySec) {
-          this.appendLog(`${formatTimestamp()} FAIL ${ip} High Upload Latency`);
-          return;
-        }
-
-        const ulSpeedKbps = (ulSpeedMbps / 8) * 1000;
-        if (ulSpeedKbps <= opts.minUlSpeedKbps) {
+        if (dlLatencySec >= opts.maxDlLatencySec) {
           this.appendLog(
-            `${formatTimestamp()} FAIL ${ip} Upload too slow ${ulSpeedKbps.toFixed(4)} kBps < ${opts.minUlSpeedKbps.toFixed(4)} kBps`
+            `${formatTimestamp()} FAIL ${ip} High Download latency ${dlLatencySec.toFixed(4)} s > ${opts.maxDlLatencySec.toFixed(4)} s`
           );
-          return;
+          return 'fail';
         }
 
-        ulSpeeds.push(ulSpeedMbps);
-        ulLatenciesMs.push(Math.round(ulLatencySec * 1000));
+        const dlSpeedKbps = (dlSpeedMbps / 8) * 1000;
+        if (dlSpeedKbps <= opts.minDlSpeedKbps) {
+          this.appendLog(
+            `${formatTimestamp()} FAIL ${ip} Download too slow ${dlSpeedKbps.toFixed(4)} kBps < ${opts.minDlSpeedKbps.toFixed(4)} kBps`
+          );
+          return 'fail';
+        }
+
+        dlSpeeds.push(dlSpeedMbps);
+        dlLatenciesMs.push(Math.round(dlLatencySec * 1000));
+
+        let ulSpeedMbps = 0;
+        let ulLatencySec = 0;
+        if (opts.doUpload) {
+          const ulBytes = Math.max(1000, Math.floor(opts.minUlSpeedKbps * 1000));
+          const ulHeaderTimeoutMs = Math.floor(opts.maxUlLatencySec * 1000) + HTTP_SETUP_GRACE_MS;
+          const ulTotalTimeoutMs = Math.floor((opts.maxUlTimeSec + opts.maxUlLatencySec) * 1000) + HTTP_SETUP_GRACE_MS;
+
+          try {
+            const ul = await uploadSpeedTest(ip, ulBytes, ulHeaderTimeoutMs, ulTotalTimeoutMs, opts.signal);
+            ulSpeedMbps = ul.speedMbps;
+            ulLatencySec = ul.latencySec;
+          } catch (err) {
+            if (opts.signal.aborted) return 'aborted';
+            this.appendLog(`${formatTimestamp()} FAIL ${ip} Upload Error ${(err as Error).message}`);
+            return 'fail';
+          }
+
+          if (ulLatencySec >= opts.maxUlLatencySec) {
+            this.appendLog(`${formatTimestamp()} FAIL ${ip} High Upload Latency`);
+            return 'fail';
+          }
+
+          const ulSpeedKbps = (ulSpeedMbps / 8) * 1000;
+          if (ulSpeedKbps <= opts.minUlSpeedKbps) {
+            this.appendLog(
+              `${formatTimestamp()} FAIL ${ip} Upload too slow ${ulSpeedKbps.toFixed(4)} kBps < ${opts.minUlSpeedKbps.toFixed(4)} kBps`
+            );
+            return 'fail';
+          }
+
+          ulSpeeds.push(ulSpeedMbps);
+          ulLatenciesMs.push(Math.round(ulLatencySec * 1000));
+        }
+
+        this.appendLog(
+          `${formatTimestamp()} INFO ${ip} Download: ${dlSpeedMbps.toFixed(4)}mbps , Upload: ${ulSpeedMbps.toFixed(4)}mbps , UP_Latency: ${Math.round(ulLatencySec * 1000)}ms , DL_Latency: ${Math.round(dlLatencySec * 1000)}ms`
+        );
       }
 
-      this.appendLog(
-        `${formatTimestamp()} INFO ${ip} Download: ${dlSpeedMbps.toFixed(4)}mbps , Upload: ${ulSpeedMbps.toFixed(4)}mbps , UP_Latency: ${Math.round(ulLatencySec * 1000)}ms , DL_Latency: ${Math.round(dlLatencySec * 1000)}ms`
-      );
-    }
+      return 'pass';
+    });
+
+    if (outcome === 'aborted') return 'aborted';
+    this.scanned += 1;
+    if (outcome === 'fail') return 'completed';
 
     const avgDlSpeed = mean(dlSpeeds);
     const avgDlLatency = mean(dlLatenciesMs);
@@ -676,5 +821,6 @@ export class CFScannerService {
     this.appendLog(
       `${formatTimestamp()} [OK] ${ip.padEnd(15)} avg_down_speed: ${avgDlSpeed.toFixed(2).padStart(7)}mbps avg_up_speed: ${avgUlSpeed.toFixed(4).padStart(7)}mbps avg_down_latency: ${avgDlLatency.toFixed(2).padStart(6)}ms avg_up_latency: ${avgUlLatency.toFixed(2).padStart(6)}ms avg_down_jitter: ${avgDlJitter.toFixed(2).padStart(6)}ms avg_up_jitter: ${avgUlJitter.toFixed(2).padStart(4)}ms`
     );
+    return 'completed';
   }
 }

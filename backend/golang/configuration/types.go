@@ -8,10 +8,11 @@ type Configuration struct {
 }
 
 type Worker struct {
-	Download Download
-	Upload   Upload
-	Threads  int
-	Vpn      bool
+	Download        Download
+	Upload          Upload
+	Threads         int
+	Vpn             bool
+	SerialSpeedtest bool
 }
 
 type ConfigStruct struct {
@@ -37,6 +38,7 @@ type Download struct {
 	MinDlSpeed   float64 // kilobytes per second
 	MaxDlTime    float64 // seconds
 	MaxDlLatency float64 // seconds
+	DlSizeKB     float64 // kilobytes per IP (0 = match MinDlSpeed)
 }
 
 type Upload struct {

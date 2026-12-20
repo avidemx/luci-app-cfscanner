@@ -24,16 +24,62 @@ var (
 	PROGRAMDIR, _          = filepath.Abs(filepath.Dir(os.Args[0]))
 	DIR                    = envPath("CFSCANNER_CONFIG_DIR", filepath.Join(PROGRAMDIR, "config"))
 	RESULTDIR              = envPath("CFSCANNER_RESULT_DIR", filepath.Join(PROGRAMDIR, "result"))
+	STATEDIR               = envPath("CFSCANNER_STATE_DIR", filepath.Join(DIR, "state"))
 	StartDtStr             = time.Now().Format("2006-01-02_15-04-05")
 	CSVInterimResultsPath  = filepath.Join(RESULTDIR, StartDtStr+"_result.csv")
 	JSONInterimResultsPath = filepath.Join(RESULTDIR, StartDtStr+"_result.json")
 	FinalResultsPathSorted = filepath.Join(RESULTDIR, StartDtStr+"_final.txt")
+	CheckpointPath         = filepath.Join(STATEDIR, "checkpoint.json")
+	RemainingIPsPath       = filepath.Join(STATEDIR, "remaining.iplist")
+	ProgressPath           = filepath.Join(STATEDIR, "progress.json")
 )
+
+type CheckpointState struct {
+	Paused           bool       `json:"paused"`
+	TotalIPs         int        `json:"total_ips"`
+	ScannedIPs       int        `json:"scanned_ips"`
+	SuccessfulIPs    int        `json:"successful_ips"`
+	FinalResultsPath string     `json:"final_results_path"`
+	CSVInterimPath   string     `json:"csv_interim_path"`
+	JSONInterimPath  string     `json:"json_interim_path"`
+	Results          [][]string `json:"results"`
+}
+
+type ProgressState struct {
+	Running       bool `json:"running"`
+	Paused        bool `json:"paused"`
+	ScannedIPs    int  `json:"scanned_ips"`
+	SuccessfulIPs int  `json:"successful_ips"`
+	TotalIPs      int  `json:"total_ips"`
+}
+
+func WriteJSONAtomic(targetPath string, value interface{}) error {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	tmpPath := targetPath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
 
 func (C Configuration) PrintInformation() {
 	credentialStatus := "not configured"
 	if C.Config.UserId != "" {
 		credentialStatus = "configured"
+	}
+	effectiveDlSizeKB := C.Worker.Download.DlSizeKB
+	if effectiveDlSizeKB <= 0 {
+		effectiveDlSizeKB = C.Worker.Download.MinDlSpeed
 	}
 	fmt.Printf(`-------------------------------------
 Configuration :
@@ -45,6 +91,7 @@ Address Port : %v%v%v
 Upload Test : %v%v%v
 Fronting Request Test : %v%v%v
 Minimum Download Speed : %v%v%v
+Download Size Per IP : %v%v KB%v
 Maximum Download Time : %v%v%v
 Minimum Upload Speed : %v%v%v
 Maximum Upload Time : %v%v%v
@@ -60,6 +107,7 @@ Number of Tries : %v%v%v
 Xray-core : %v%v%v
 Xray-loglevel : %v%v%v
 Shuffling : %v%v%v
+Per-IP Speedtest : %v%v%v
 Writer : %v%v%v
 Total Threads : %v%v%v
 -------------------------------------
@@ -72,6 +120,7 @@ Total Threads : %v%v%v
 		utils.Colors.OKBLUE, C.Config.DoUploadTest, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.DoFrontingTest, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Download.MinDlSpeed, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, effectiveDlSizeKB, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Download.MaxDlTime, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Upload.MinUlSpeed, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Upload.MaxUlTime, utils.Colors.ENDC,
@@ -87,6 +136,7 @@ Total Threads : %v%v%v
 		utils.Colors.OKBLUE, C.Worker.Vpn, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.LogLevel, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Shuffling, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, C.Worker.SerialSpeedtest, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.Writer, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Threads, utils.Colors.ENDC,
 	)

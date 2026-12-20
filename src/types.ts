@@ -21,9 +21,11 @@ export interface ScannerSettings {
   threads: string;
   tries: string;
   shuffle: '0' | '1';
+  serial_speedtest: '0' | '1';
   fronting: '0' | '1';
   fronting_timeout: string;
   download_speed: string;
+  download_size: string;
   download_time: string;
   download_latency: string;
   upload: '0' | '1';
@@ -39,6 +41,8 @@ export interface SubnetCatalogResponse {
 
 export interface StatusResponse {
   running: boolean;
+  paused: boolean;
+  scanned: number;
   successful: number;
   total: number;
   message: string;

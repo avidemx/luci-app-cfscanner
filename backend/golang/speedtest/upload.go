@@ -1,6 +1,7 @@
 package speedtest
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,8 +13,13 @@ import (
 
 // UploadSpeedTest conducts a upload speed test on ip and returns upload speed and upload latency
 func UploadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, totalTimeout time.Duration) (float64, float64, error) {
+	return UploadSpeedTestContext(context.Background(), nBytes, proxies, headerTimeout, totalTimeout)
+}
+
+// UploadSpeedTestContext conducts a cancellable upload speed test on ip.
+func UploadSpeedTestContext(ctx context.Context, nBytes int, proxies map[string]string, headerTimeout, totalTimeout time.Duration) (float64, float64, error) {
 	startTime := time.Now()
-	req, err := http.NewRequest("POST", "https://speed.cloudflare.com/__up", strings.NewReader(strings.Repeat("0", nBytes)))
+	req, err := http.NewRequestWithContext(ctx, "POST", "https://speed.cloudflare.com/__up", strings.NewReader(strings.Repeat("0", nBytes)))
 	if err != nil {
 		return 0, 0, fmt.Errorf("error creating upload request: %w", err)
 	}

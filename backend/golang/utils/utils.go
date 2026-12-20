@@ -197,21 +197,36 @@ func GetFreePort() int {
 // }
 
 func WaitForPort(host string, port int, timeout time.Duration) error {
+	return WaitForPortContext(context.Background(), host, port, timeout)
+}
+
+func WaitForPortContext(ctx context.Context, host string, port int, timeout time.Duration) error {
 	startTime := time.Now()
 	timeDur := timeout * time.Second
+	dialer := &net.Dialer{Timeout: timeDur}
+	target := fmt.Sprintf("%s:%d", host, port)
 	for {
-		conn, err := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", host, port), timeDur)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		conn, err := dialer.DialContext(ctx, "tcp", target)
 		if err == nil {
-			err := conn.Close()
-			if err != nil {
-				return err
+			if closeErr := conn.Close(); closeErr != nil {
+				return closeErr
 			}
 			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if time.Since(startTime) >= timeDur {
 			return fmt.Errorf("waited too long for the port %d on host %s to start accepting connections", port, host)
 		}
-		time.Sleep(time.Millisecond * 10)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Millisecond * 10):
+		}
 	}
 }
 

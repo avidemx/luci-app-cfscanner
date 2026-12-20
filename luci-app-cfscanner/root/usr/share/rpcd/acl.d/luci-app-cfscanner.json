@@ -9,7 +9,7 @@
 		},
 		"write": {
 			"ubus": {
-				"cfscanner": [ "start", "stop", "clear_logs", "xray_update" ],
+				"cfscanner": [ "start", "pause", "resume", "stop", "clear_logs", "xray_update" ],
 				"uci": [ "set", "commit", "delete", "apply", "confirm", "revert" ]
 			}
 		}

@@ -1,6 +1,7 @@
 package speedtest
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,11 @@ import (
 
 // DownloadSpeedTest conducts a download speed test on ip and returns download speed and download latency
 func DownloadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, totalTimeout time.Duration) (float64, float64, error) {
+	return DownloadSpeedTestContext(context.Background(), nBytes, proxies, headerTimeout, totalTimeout)
+}
+
+// DownloadSpeedTestContext conducts a cancellable download speed test on ip.
+func DownloadSpeedTestContext(ctx context.Context, nBytes int, proxies map[string]string, headerTimeout, totalTimeout time.Duration) (float64, float64, error) {
 	startTime := time.Now()
 
 	// Create byte slice of nBytes
@@ -25,7 +31,7 @@ func DownloadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, tot
 	}
 
 	// Create request
-	req, err := http.NewRequest("GET", "https://speed.cloudflare.com/__down", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "https://speed.cloudflare.com/__down", nil)
 	if err != nil {
 		return 0, 0, fmt.Errorf("error creating request: %v", err)
 	}

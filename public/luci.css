@@ -165,11 +165,22 @@ main.main-content {
   display: table-row;
 }
 
-.td {
+.td,
+.th {
   display: table-cell;
   padding: 8px 10px;
   border-top: 1px solid var(--border);
   vertical-align: middle;
+}
+
+.th {
+  border-top: none;
+  border-bottom: 1px solid var(--border-strong);
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  background: #fafafa;
 }
 
 .tr:first-child .td {
@@ -180,6 +191,28 @@ main.main-content {
   width: 220px;
   color: var(--muted);
   font-weight: 500;
+}
+
+.td.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+}
+
+.results-table-wrap {
+  max-height: 24rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+}
+
+.results-table-wrap .table {
+  margin-bottom: 0;
+}
+
+.results-empty {
+  padding: 12px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 .cfscanner-actions {

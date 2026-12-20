@@ -29,6 +29,18 @@ var callStart = rpc.declare({
 	expect: { '': {} }
 });
 
+var callPause = rpc.declare({
+	object: 'cfscanner',
+	method: 'pause',
+	expect: { '': {} }
+});
+
+var callResume = rpc.declare({
+	object: 'cfscanner',
+	method: 'resume',
+	expect: { '': {} }
+});
+
 var callStop = rpc.declare({
 	object: 'cfscanner',
 	method: 'stop',
@@ -46,6 +58,42 @@ function stripAnsi(text) {
 		.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
 		.replace(/\x1b/g, '')
 		.replace(/\r/g, '');
+}
+
+function renderResultsTable(content) {
+	var lines = String(content || '')
+		.split(/\r?\n/)
+		.map(function(line) { return line.trim(); })
+		.filter(Boolean);
+
+	if (lines.length === 0)
+		return E('div', { 'style': 'padding:8px 0;color:#5f6770;' }, _('No completed scan result yet.'));
+
+	var rows = [
+		E('div', { 'class': 'tr table-titles' }, [
+			E('div', { 'class': 'th' }, _('IP Address')),
+			E('div', { 'class': 'th' }, _('Download (KB/s)')),
+			E('div', { 'class': 'th' }, _('Upload (KB/s)')),
+			E('div', { 'class': 'th' }, _('Latency (ms)'))
+		])
+	];
+
+	lines.forEach(function(line) {
+		var parts = line.split(/\s+/);
+		var latency = parts[0] || '-';
+		var ip = parts[1] || '-';
+		var dl = parts[2] || '-';
+		var ul = parts[3] || '-';
+
+		rows.push(E('div', { 'class': 'tr' }, [
+			E('div', { 'class': 'td', 'style': 'font-family:monospace;' }, ip),
+			E('div', { 'class': 'td' }, dl),
+			E('div', { 'class': 'td' }, ul),
+			E('div', { 'class': 'td' }, latency)
+		]));
+	});
+
+	return E('div', { 'class': 'table' }, rows);
 }
 
 return view.extend({
@@ -81,6 +129,7 @@ return view.extend({
 		var results = data[1] || {};
 		var logs = data[2] || {};
 		var toggle = document.getElementById('cfscanner-toggle');
+		var stopBtn = document.getElementById('cfscanner-stop');
 		var clearLogs = document.getElementById('cfscanner-clear-logs');
 		var logPanel = document.getElementById('cfscanner-logs');
 		var followLogs = !this.logsInitialized;
@@ -91,13 +140,15 @@ return view.extend({
 		}
 
 		dom.content(document.getElementById('cfscanner-state'),
-			status.running ? _('Running') : _('Stopped'));
+			status.running ? _('Running') : (status.paused ? _('Paused') : _('Stopped')));
+		dom.content(document.getElementById('cfscanner-scanned'),
+			String(status.scanned || 0));
 		dom.content(document.getElementById('cfscanner-success'),
 			String(status.successful || 0));
 		dom.content(document.getElementById('cfscanner-total'),
 			String(status.total || 0));
 		dom.content(document.getElementById('cfscanner-results'),
-			results.content || _('No completed scan result yet.'));
+			renderResultsTable(results.content));
 		dom.content(logPanel, stripAnsi(logs.content) || _('No log output yet.'));
 
 		if (logPanel && followLogs)
@@ -106,13 +157,18 @@ return view.extend({
 
 		if (toggle) {
 			dom.content(toggle, this.busy ? _('Please wait...') :
-				(status.running ? _('Stop Scan') : _('Start Scan')));
+				(status.running ? _('Pause Scan') : (status.paused ? _('Resume Scan') : _('Start Scan'))));
 			toggle.className = 'cbi-button';
 			toggle.style.cssFloat = 'none';
 			toggle.style.position = 'static';
 			toggle.style.margin = '0';
 			toggle.disabled = false;
 			toggle.removeAttribute('disabled');
+		}
+
+		if (stopBtn) {
+			stopBtn.style.display = (status.running || status.paused) ? 'inline-block' : 'none';
+			stopBtn.disabled = !!this.busy;
 		}
 
 		if (clearLogs) {
@@ -148,14 +204,19 @@ return view.extend({
 
 		tasks.push(callStatus().then(function(status) {
 			dom.content(document.getElementById('cfscanner-state'),
-				status.running ? _('Running') : _('Stopped'));
+				status.running ? _('Running') : (status.paused ? _('Paused') : _('Stopped')));
+			dom.content(document.getElementById('cfscanner-scanned'),
+				String(status.scanned || 0));
 			dom.content(document.getElementById('cfscanner-success'),
 				String(status.successful || 0));
 			dom.content(document.getElementById('cfscanner-total'),
 				String(status.total || 0));
 			var toggle = document.getElementById('cfscanner-toggle');
+			var stopBtn = document.getElementById('cfscanner-stop');
 			if (toggle && !self.busy)
-				dom.content(toggle, status.running ? _('Stop Scan') : _('Start Scan'));
+				dom.content(toggle, status.running ? _('Pause Scan') : (status.paused ? _('Resume Scan') : _('Start Scan')));
+			if (stopBtn && !self.busy)
+				stopBtn.style.display = (status.running || status.paused) ? 'inline-block' : 'none';
 		}).catch(function(err) {
 			if (window.console && console.warn)
 				console.warn('CFScanner live status update failed:', err);
@@ -163,7 +224,7 @@ return view.extend({
 
 		tasks.push(callResults().then(function(results) {
 			dom.content(document.getElementById('cfscanner-results'),
-				results.content || _('No completed scan result yet.'));
+				renderResultsTable(results.content));
 		}).catch(function(err) {
 			if (window.console && console.warn)
 				console.warn('CFScanner live results update failed:', err);
@@ -201,24 +262,26 @@ return view.extend({
 		poll.add(self.livePoll, 1);
 	},
 
-	waitForState: function(expectedRunning, remaining) {
+	waitForState: function(expectedRunning, expectedPaused, remaining) {
 		return this.withTimeout(
 			callStatus(),
 			5000,
 			_('Timed out while checking scanner status')
 		).then(function(status) {
-			if (!!(status && status.running) === expectedRunning)
+			var isRunning = !!(status && status.running);
+			var isPaused = !!(status && status.paused);
+			if (isRunning === expectedRunning && (expectedPaused === null || isPaused === expectedPaused))
 				return status;
 
 			if (remaining <= 0)
 				throw new Error(expectedRunning ?
 					_('Scanner did not enter the running state') :
-					_('Scanner process is still running'));
+					(expectedPaused ? _('Scanner did not enter the paused state') : _('Scanner process is still running')));
 
 			return new Promise(function(resolve) {
 				window.setTimeout(resolve, 250);
 			}).then(function() {
-				return this.waitForState(expectedRunning, remaining - 1);
+				return this.waitForState(expectedRunning, expectedPaused, remaining - 1);
 			}.bind(this));
 		}.bind(this));
 	},
@@ -229,19 +292,40 @@ return view.extend({
 
 		this.busy = true;
 		var toggle = document.getElementById('cfscanner-toggle');
+		var stopBtn = document.getElementById('cfscanner-stop');
 		if (toggle)
 			dom.content(toggle, _('Please wait...'));
+		if (stopBtn)
+			stopBtn.disabled = true;
 
 		return this.withTimeout(
 			callStatus(),
 			8000,
 			_('Timed out while checking scanner status')
 		).then(function(status) {
-			var shouldRun = !(status && status.running);
-			var action = shouldRun ? callStart : callStop;
-			var actionMessage = shouldRun ?
-				_('Timed out while starting the scanner') :
-				_('Stop request timed out; try again');
+			var isRunning = !!(status && status.running);
+			var isPaused = !!(status && status.paused);
+			var action, expectedRunning, expectedPaused, actionMessage, doneMessage;
+
+			if (isRunning) {
+				action = callPause;
+				expectedRunning = false;
+				expectedPaused = true;
+				actionMessage = _('Pause request timed out; try again');
+				doneMessage = _('Scanner paused');
+			} else if (isPaused) {
+				action = callResume;
+				expectedRunning = true;
+				expectedPaused = false;
+				actionMessage = _('Timed out while resuming the scanner');
+				doneMessage = _('Scanner resumed');
+			} else {
+				action = callStart;
+				expectedRunning = true;
+				expectedPaused = false;
+				actionMessage = _('Timed out while starting the scanner');
+				doneMessage = _('Scanner started');
+			}
 
 			return this.withTimeout(action(), 15000, actionMessage)
 				.then(function(reply) {
@@ -249,14 +333,49 @@ return view.extend({
 						throw new Error(reply && reply.message ?
 							reply.message : _('The service request was rejected'));
 
-					return this.waitForState(shouldRun, 40);
+					return this.waitForState(expectedRunning, expectedPaused, 40);
 				}.bind(this)).then(function() {
-					ui.addNotification(null, E('p', {},
-						shouldRun ? _('Scanner started') : _('Scanner stopped')));
+					ui.addNotification(null, E('p', {}, doneMessage));
 				});
 		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
 				_('Unable to change scanner state: ') + err));
+		}).then(function() {
+			this.busy = false;
+			return this.refresh().catch(function(err) {
+				ui.addNotification(null, E('p', {},
+					_('Unable to refresh scanner status: ') + err));
+			});
+		}.bind(this));
+	},
+
+	handleStop: function() {
+		if (this.busy)
+			return Promise.resolve();
+
+		this.busy = true;
+		var toggle = document.getElementById('cfscanner-toggle');
+		var stopBtn = document.getElementById('cfscanner-stop');
+		if (toggle)
+			dom.content(toggle, _('Please wait...'));
+		if (stopBtn)
+			stopBtn.disabled = true;
+
+		return this.withTimeout(
+			callStop(),
+			15000,
+			_('Stop request timed out; try again')
+		).then(function(reply) {
+			if (!reply || !reply.ok)
+				throw new Error(reply && reply.message ?
+					reply.message : _('The service request was rejected'));
+
+			return this.waitForState(false, false, 40);
+		}.bind(this)).then(function() {
+			ui.addNotification(null, E('p', {}, _('Scanner stopped')));
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {},
+				_('Unable to stop scanner: ') + err));
 		}).then(function() {
 			this.busy = false;
 			return this.refresh().catch(function(err) {
@@ -310,7 +429,12 @@ return view.extend({
 						E('div', { 'class': 'td left' }, _('Status')),
 						E('div', { 'class': 'td' },
 							E('strong', { 'id': 'cfscanner-state' },
-								status.running ? _('Running') : _('Stopped')))
+								status.running ? _('Running') : (status.paused ? _('Paused') : _('Stopped'))))
+					]),
+					E('div', { 'class': 'tr' }, [
+						E('div', { 'class': 'td left' }, _('Scanned IPs')),
+						E('div', { 'class': 'td', 'id': 'cfscanner-scanned' },
+							String(status.scanned || 0))
 					]),
 					E('div', { 'class': 'tr' }, [
 						E('div', { 'class': 'td left' }, _('Successful IPs')),
@@ -325,22 +449,28 @@ return view.extend({
 				]),
 				E('div', {
 					'class': 'cfscanner-actions',
-					'style': 'display:flex;align-items:center;justify-content:flex-start;width:100%;'
+					'style': 'display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;'
 				}, [
 					E('button', {
 						'id': 'cfscanner-toggle',
 						'class': 'cbi-button',
 						'style': 'float:none;position:static;margin:0;',
 						'click': ui.createHandlerFn(this, 'handleToggle')
-					}, status.running ? _('Stop Scan') : _('Start Scan'))
+					}, status.running ? _('Pause Scan') : (status.paused ? _('Resume Scan') : _('Start Scan'))),
+					E('button', {
+						'id': 'cfscanner-stop',
+						'class': 'cbi-button',
+						'style': 'float:none;position:static;margin:0;display:' + ((status.running || status.paused) ? 'inline-block;' : 'none;'),
+						'click': ui.createHandlerFn(this, 'handleStop')
+					}, _('Stop Scan'))
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Sorted Results (up to 100 IPs)')),
-				E('pre', {
+				E('div', {
 					'id': 'cfscanner-results',
-					'style': 'max-height: 24rem; overflow: auto; white-space: pre-wrap;'
-				}, results.content || _('No completed scan result yet.'))
+					'style': 'max-height: 24rem; overflow: auto;'
+				}, renderResultsTable(results.content))
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('div', {

@@ -22,6 +22,9 @@ var maxULTime float64
 var frontingTimeout float64
 var maxDLLatency float64
 var maxULLatency float64
+var downloadSizeKB float64
+var serialSpeedtest bool
+var resumeScan bool
 
 var bigIPList []string
 
@@ -37,13 +40,16 @@ func RegisterCommands(rootCmd *cobra.Command) {
 	rootCmd.PersistentFlags().BoolVar(&doUploadTest, "upload", false, "If passed, upload test will be conducted")
 	rootCmd.PersistentFlags().BoolVar(&fronting, "fronting", false, "If passed, fronting request test will be conducted")
 	rootCmd.PersistentFlags().IntVarP(&nTries, "tries", "n", 1, "Number of times to try each IP. An IP is marked as OK if all tries are successful.")
-	rootCmd.PersistentFlags().Float64Var(&minDLSpeed, "download-speed", 50, "Maximum acceptable download speed in kilobytes per second")
-	rootCmd.PersistentFlags().Float64Var(&minULSpeed, "upload-speed", 50, "Maximum acceptable upload speed in kilobytes per second")
+	rootCmd.PersistentFlags().Float64Var(&minDLSpeed, "download-speed", 50, "Minimum acceptable download speed in kilobytes per second")
+	rootCmd.PersistentFlags().Float64Var(&downloadSizeKB, "download-size", 0, "Download test size per IP in kilobytes (0 = match download-speed)")
+	rootCmd.PersistentFlags().Float64Var(&minULSpeed, "upload-speed", 50, "Minimum acceptable upload speed in kilobytes per second")
 	rootCmd.PersistentFlags().Float64Var(&maxDLTime, "download-time", 2, "Maximum (effective, excluding http time) time to spend for each download")
 	rootCmd.PersistentFlags().Float64Var(&maxULTime, "upload-time", 2, "Maximum (effective, excluding http time) time to spend for each upload")
 	rootCmd.PersistentFlags().Float64Var(&frontingTimeout, "fronting-timeout", 1.0, "Maximum time to wait for fronting response")
 	rootCmd.PersistentFlags().Float64Var(&maxDLLatency, "download-latency", 3.0, "Maximum allowed latency for download")
 	rootCmd.PersistentFlags().Float64Var(&maxULLatency, "upload-latency", 3.0, "Maximum allowed latency for upload")
+	rootCmd.PersistentFlags().BoolVar(&serialSpeedtest, "serial-speedtest", false, "Run download/upload bandwidth tests one IP at a time after parallel TCP checks")
+	rootCmd.PersistentFlags().BoolVar(&resumeScan, "resume", false, "Resume a previously paused scan from saved checkpoint")
 	rootCmd.PersistentFlags().StringVar(&writerType, "writer", "csv", "Custom output writer for writing interim results. [csv/json]")
 
 }

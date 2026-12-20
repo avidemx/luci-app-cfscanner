@@ -31,9 +31,11 @@
     document.getElementById('field-threads').value = settings.threads || '4';
     document.getElementById('field-tries').value = settings.tries || '1';
     document.getElementById('field-shuffle').checked = settings.shuffle !== '0';
+    document.getElementById('field-serial_speedtest').checked = settings.serial_speedtest !== '0';
     document.getElementById('field-fronting').checked = settings.fronting === '1';
     document.getElementById('field-fronting_timeout').value = settings.fronting_timeout || '1';
     document.getElementById('field-download_speed').value = settings.download_speed || '50';
+    document.getElementById('field-download_size').value = settings.download_size ?? '0';
     document.getElementById('field-download_time').value = settings.download_time || '2';
     document.getElementById('field-download_latency').value = settings.download_latency || '3';
     document.getElementById('field-upload').checked = settings.upload === '1';
@@ -48,9 +50,11 @@
       threads: document.getElementById('field-threads').value.trim(),
       tries: document.getElementById('field-tries').value.trim(),
       shuffle: document.getElementById('field-shuffle').checked ? '1' : '0',
+      serial_speedtest: document.getElementById('field-serial_speedtest').checked ? '1' : '0',
       fronting: document.getElementById('field-fronting').checked ? '1' : '0',
       fronting_timeout: document.getElementById('field-fronting_timeout').value.trim(),
       download_speed: document.getElementById('field-download_speed').value.trim(),
+      download_size: document.getElementById('field-download_size').value.trim() || '0',
       download_time: document.getElementById('field-download_time').value.trim(),
       download_latency: document.getElementById('field-download_latency').value.trim(),
       upload: document.getElementById('field-upload').checked ? '1' : '0',

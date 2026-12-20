@@ -6,22 +6,29 @@ import (
 	"CFScanner/speedtest"
 	"CFScanner/utils"
 	"CFScanner/vpn"
+	"bufio"
+	"context"
 	"fmt"
 	"math"
 	"net"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
 var (
-	results   [][]string
-	resultsMu sync.Mutex
-	writerMu  sync.Mutex
+	results     [][]string
+	resultsMu   sync.Mutex
+	writerMu    sync.Mutex
+	speedTestMu sync.Mutex
 )
 
 type scanMetrics struct {
@@ -49,9 +56,10 @@ var (
 	MaxProc = runtime.NumCPU() * 2 // Max CPU + Thread * 2
 )
 
-// const WorkerCount = 48
-
-func scanner(ip string, Config config.Configuration, Worker config.Worker) *ScanResult {
+func scanner(ctx context.Context, ip string, Config config.Configuration, Worker config.Worker) (*ScanResult, bool) {
+	if ctx.Err() != nil {
+		return nil, true
+	}
 
 	result := &ScanResult{IP: ip}
 	metrics := &scanMetrics{}
@@ -70,8 +78,12 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 	if Config.Config.FrontingTimeout > 0 && Config.Config.FrontingTimeout < 1.5 {
 		tcpTimeout = time.Duration(Config.Config.FrontingTimeout * float64(time.Second))
 	}
-	tcpConn, tcpErr := net.DialTimeout("tcp", net.JoinHostPort(ip, targetPort), tcpTimeout)
+	tcpDialer := &net.Dialer{Timeout: tcpTimeout}
+	tcpConn, tcpErr := tcpDialer.DialContext(ctx, "tcp", net.JoinHostPort(ip, targetPort))
 	if tcpErr != nil {
+		if ctx.Err() != nil {
+			return nil, true
+		}
 		ld := logger.ScannerManage{
 			IP:      ip,
 			Status:  logger.FailStatus,
@@ -79,9 +91,18 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 			Cause:   fmt.Sprintf("port %s unreachable (%v)", targetPort, tcpErr),
 		}
 		ld.Print()
-		return nil
+		return nil, false
 	}
 	_ = tcpConn.Close()
+
+	if Worker.SerialSpeedtest {
+		speedTestMu.Lock()
+		defer speedTestMu.Unlock()
+	}
+
+	if ctx.Err() != nil {
+		return nil, true
+	}
 
 	if Worker.Vpn {
 		// create config for desired ip
@@ -91,24 +112,27 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 		if err != nil {
 			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not read Xray inbound", Cause: err.Error()}
 			ld.Print()
-			return nil
+			return nil, false
 		}
 		proxies = vpn.ProxyBind(listen, port)
 		process, err = vpn.XRayInstance(xrayConfigPath)
 		if err != nil {
 			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Could not start Xray", Cause: err.Error()}
 			ld.Print()
-			return nil
+			return nil, false
 		}
-		if err = utils.WaitForPort(listen, port, 5); err != nil {
+		if err = utils.WaitForPortContext(ctx, listen, port, 5); err != nil {
 			_ = process.Close()
+			if ctx.Err() != nil {
+				return nil, true
+			}
 			cause := err.Error()
 			if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
 				cause = fmt.Sprintf("%s (xray stderr: %s)", cause, xrayErr)
 			}
 			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: cause}
 			ld.Print()
-			return nil
+			return nil, false
 		}
 		defer func() {
 			if closeErr := process.Close(); closeErr != nil {
@@ -119,37 +143,46 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 	}
 
 	for tryIdx := 0; tryIdx < Config.Config.NTries; tryIdx++ {
+		if ctx.Err() != nil {
+			return nil, true
+		}
+
 		// Fronting test
-
 		if Config.Config.DoFrontingTest {
-			fronting := speedtest.FrontingTest(ip, proxies, time.Duration(Config.Config.FrontingTimeout*float64(time.Second)))
-
+			fronting := speedtest.FrontingTestContext(ctx, ip, proxies, time.Duration(Config.Config.FrontingTimeout*float64(time.Second)))
+			if ctx.Err() != nil {
+				return nil, true
+			}
 			if !fronting {
-				return nil
+				return nil, false
 			}
 		}
 
 		// Check download speed
-		if m, done := downloader(ip, Download, proxies, result, metrics); done {
+		if failed, aborted := downloader(ctx, ip, Download, proxies, result, metrics); aborted {
+			return nil, true
+		} else if failed {
 			if Worker.Vpn {
 				if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
 					ld := logger.ScannerManage{IP: ip, Status: logger.FailStatus, Message: "Xray stderr", Cause: xrayErr}
 					ld.Print()
 				}
 			}
-			return m
+			return nil, false
 		}
 
 		// upload speed test
 		if Config.Config.DoUploadTest {
-			if m2, done2 := uploader(ip, Upload, proxies, result, metrics); done2 {
+			if failed, aborted := uploader(ctx, ip, Upload, proxies, result, metrics); aborted {
+				return nil, true
+			} else if failed {
 				if Worker.Vpn {
 					if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
 						ld := logger.ScannerManage{IP: ip, Status: logger.FailStatus, Message: "Xray stderr", Cause: xrayErr}
 						ld.Print()
 					}
 				}
-				return m2
+				return nil, false
 			}
 		}
 
@@ -165,18 +198,24 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 		ld.Print()
 	}
 
-	return result
+	return result, false
 }
 
-func uploader(ip string, Upload *config.Upload, proxies map[string]string, result *ScanResult, metrics *scanMetrics) (*ScanResult, bool) {
+func uploader(ctx context.Context, ip string, Upload *config.Upload, proxies map[string]string, result *ScanResult, metrics *scanMetrics) (bool, bool) {
 	var err error
-	nBytes := Upload.MinUlSpeed * 1000 * Upload.MaxUlTime
+	nBytes := Upload.MinUlSpeed * 1000
+	if nBytes < 1000 {
+		nBytes = 1000
+	}
 	headerTimeout := time.Duration(Upload.MaxUlLatency*float64(time.Second)) + config.HTTPSetupGrace
 	requestTimeout := time.Duration((Upload.MaxUlTime+Upload.MaxUlLatency)*float64(time.Second)) + config.HTTPSetupGrace
-	metrics.uploadSpeed, metrics.uploadLatency, err = speedtest.UploadSpeedTest(int(nBytes), proxies,
+	metrics.uploadSpeed, metrics.uploadLatency, err = speedtest.UploadSpeedTestContext(ctx, int(nBytes), proxies,
 		headerTimeout, requestTimeout)
 
 	if err != nil {
+		if ctx.Err() != nil {
+			return true, true
+		}
 		ld := logger.ScannerManage{
 			IP:      ip,
 			Status:  logger.FailStatus,
@@ -184,7 +223,7 @@ func uploader(ip string, Upload *config.Upload, proxies map[string]string, resul
 			Cause:   err.Error(),
 		}
 		ld.Print()
-		return nil, true
+		return true, false
 	}
 
 	if metrics.uploadLatency >= Upload.MaxUlLatency {
@@ -194,7 +233,7 @@ func uploader(ip string, Upload *config.Upload, proxies map[string]string, resul
 			Message: logger.UploadLatency,
 		}
 		ld.Print()
-		return nil, true
+		return true, false
 	}
 
 	uploadSpeedKbps := metrics.uploadSpeed / 8 * 1000
@@ -207,25 +246,35 @@ func uploader(ip string, Upload *config.Upload, proxies map[string]string, resul
 				uploadSpeedKbps, Upload.MinUlSpeed),
 		}
 		ld.Print()
-		return nil, true
+		return true, false
 	}
 
 	result.Upload.Speed = append(result.Upload.Speed, metrics.uploadSpeed)
 	result.Upload.Latency = append(result.Upload.Latency, int(math.Round(metrics.uploadLatency*1000)))
 
-	return nil, false
+	return false, false
 }
 
-func downloader(ip string, Download *config.Download, proxies map[string]string, result *ScanResult, metrics *scanMetrics) (*ScanResult, bool) {
-	nBytes := Download.MinDlSpeed * 1000 * Download.MaxDlTime
+func downloader(ctx context.Context, ip string, Download *config.Download, proxies map[string]string, result *ScanResult, metrics *scanMetrics) (bool, bool) {
+	dlSizeKB := Download.DlSizeKB
+	if dlSizeKB <= 0 {
+		dlSizeKB = Download.MinDlSpeed
+	}
+	nBytes := dlSizeKB * 1000
+	if nBytes < 1000 {
+		nBytes = 1000
+	}
 	var err error
 
 	headerTimeout := time.Duration(Download.MaxDlLatency*float64(time.Second)) + config.HTTPSetupGrace
 	requestTimeout := time.Duration((Download.MaxDlTime+Download.MaxDlLatency)*float64(time.Second)) + config.HTTPSetupGrace
-	metrics.downloadSpeed, metrics.downloadLatency, err = speedtest.DownloadSpeedTest(int(nBytes), proxies,
+	metrics.downloadSpeed, metrics.downloadLatency, err = speedtest.DownloadSpeedTestContext(ctx, int(nBytes), proxies,
 		headerTimeout, requestTimeout)
 
 	if err != nil {
+		if ctx.Err() != nil {
+			return true, true
+		}
 		ld := logger.ScannerManage{
 			IP:      ip,
 			Status:  logger.FailStatus,
@@ -233,8 +282,7 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 			Cause:   err.Error(),
 		}
 		ld.Print()
-		return nil, true
-
+		return true, false
 	}
 
 	if metrics.downloadLatency >= Download.MaxDlLatency {
@@ -246,7 +294,7 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 		}
 		ld.Print()
 
-		return nil, true
+		return true, false
 	}
 	downloadSpeedKBps := metrics.downloadSpeed / 8 * 1000
 
@@ -258,20 +306,24 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 				downloadSpeedKBps, Download.MinDlSpeed),
 		}
 		ld.Print()
-		return nil, true
-
+		return true, false
 	}
 	result.Download.Speed = append(result.Download.Speed, metrics.downloadSpeed)
 	result.Download.Latency = append(result.Download.Latency, int(math.Round(metrics.downloadLatency*1000)))
 
-	return result, false
+	return false, false
 }
 
-func scan(Config *config.Configuration, worker *config.Worker, ip string) {
-	res := scanner(ip, *Config, *worker)
+func scan(ctx context.Context, pauseFlag *int32, Config *config.Configuration, worker *config.Worker, ip string, scannedCount *int64) bool {
+	res, aborted := scanner(ctx, ip, *Config, *worker)
+	if aborted || atomic.LoadInt32(pauseFlag) != 0 {
+		return false
+	}
+
+	atomic.AddInt64(scannedCount, 1)
 
 	if res == nil {
-		return
+		return true
 	}
 
 	// make downLatencyInt to float64
@@ -311,8 +363,18 @@ func scan(Config *config.Configuration, worker *config.Worker, ip string) {
 
 	// change download latency to string type for using it with saveResults func
 	latencyDownloadString := strconv.Itoa(int(math.Round(meanDownLatency)))
+	downKbps := fmt.Sprintf("%.2f", meanDownSpeed*1000.0/8.0)
+	upKbps := "-"
+	if Config.Config.DoUploadTest && meanUploadSpeed >= 0 {
+		upKbps = fmt.Sprintf("%.2f", meanUploadSpeed*1000.0/8.0)
+	}
+
 	resultsMu.Lock()
-	results = append(results, []string{latencyDownloadString, ip})
+	results = append(results, []string{latencyDownloadString, ip, downKbps, upKbps})
+	liveSnapshot := copyRows(results)
+	if err := saveResults(liveSnapshot, config.FinalResultsPathSorted, true); err != nil {
+		fmt.Println("Failed to write live sorted results:", err)
+	}
 	resultsMu.Unlock()
 
 	var Writer Writer
@@ -349,7 +411,6 @@ func scan(Config *config.Configuration, worker *config.Worker, ip string) {
 		}
 		ld.Print()
 		os.Exit(1)
-
 	}
 
 	writerMu.Lock()
@@ -357,48 +418,264 @@ func scan(Config *config.Configuration, worker *config.Worker, ip string) {
 	Writer.Write()
 	writerMu.Unlock()
 
+	return true
 }
+
+func copyRows(src [][]string) [][]string {
+	dst := make([][]string, len(src))
+	for i, row := range src {
+		rowCopy := make([]string, len(row))
+		copy(rowCopy, row)
+		dst[i] = rowCopy
+	}
+	return dst
+}
+
+func writeRemainingIPsAtomic(targetPath string, remaining []string) error {
+	if err := os.MkdirAll(filepath.Dir(targetPath), 0755); err != nil {
+		return err
+	}
+	tmpPath := targetPath + ".tmp"
+	f, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	if err != nil {
+		return err
+	}
+	bw := bufio.NewWriterSize(f, 64*1024)
+	for _, ip := range remaining {
+		if _, wErr := bw.WriteString(ip + "\n"); wErr != nil {
+			_ = f.Close()
+			_ = os.Remove(tmpPath)
+			return wErr
+		}
+	}
+	if err := bw.Flush(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, targetPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
 func Start(C config.Configuration, Worker config.Worker, ipList []string, threadsCount int) {
+	_ = StartWithResume(C, Worker, ipList, threadsCount, len(ipList), 0, nil)
+}
+
+func StartWithResume(
+	C config.Configuration,
+	Worker config.Worker,
+	ipList []string,
+	threadsCount, totalIPs, initialScanned int,
+	initialResults [][]string,
+) bool {
 	if threadsCount < 1 {
 		threadsCount = 1
 	}
 	if threadsCount > MaxProc {
 		threadsCount = MaxProc
 	}
-	if len(ipList) == 0 {
-		fmt.Println("Scanning Failed: no IP detected")
-		return
+	if totalIPs <= 0 {
+		totalIPs = initialScanned + len(ipList)
 	}
+
 	resultsMu.Lock()
-	results = nil
+	results = copyRows(initialResults)
+	if initialScanned == 0 && len(results) == 0 {
+		_ = os.WriteFile(config.FinalResultsPathSorted, []byte{}, 0644)
+	} else if len(results) > 0 {
+		if err := saveResults(copyRows(results), config.FinalResultsPathSorted, true); err != nil {
+			fmt.Println("Failed to write resumed sorted results:", err)
+		}
+	}
 	resultsMu.Unlock()
 
-	jobs := make(chan string)
+	if len(ipList) == 0 {
+		if initialScanned == 0 {
+			fmt.Println("Scanning Failed: no IP detected")
+			return false
+		}
+		resultsMu.Lock()
+		finalResults := copyRows(results)
+		if len(finalResults) > 0 {
+			if err := saveResults(finalResults, config.FinalResultsPathSorted, true); err != nil {
+				fmt.Println("Failed to write sorted results:", err)
+			}
+		}
+		succCount := len(results)
+		resultsMu.Unlock()
+		_ = os.Remove(config.CheckpointPath)
+		_ = os.Remove(config.RemainingIPsPath)
+		_ = config.WriteJSONAtomic(config.ProgressPath, config.ProgressState{
+			Running:       false,
+			Paused:        false,
+			ScannedIPs:    initialScanned,
+			SuccessfulIPs: succCount,
+			TotalIPs:      totalIPs,
+		})
+		return false
+	}
+
+	pauseCtx, pauseCancel := context.WithCancel(context.Background())
+	defer pauseCancel()
+
+	var pauseFlag int32
+	sigCh := make(chan os.Signal, 2)
+	signal.Notify(sigCh, syscall.SIGUSR1)
+	defer signal.Stop(sigCh)
+	go func() {
+		select {
+		case <-sigCh:
+			atomic.StoreInt32(&pauseFlag, 1)
+			pauseCancel()
+		case <-pauseCtx.Done():
+		}
+	}()
+
+	scannedCount := int64(initialScanned)
+	writeProgress := func(running, paused bool) {
+		resultsMu.Lock()
+		succ := len(results)
+		resultsMu.Unlock()
+		_ = config.WriteJSONAtomic(config.ProgressPath, config.ProgressState{
+			Running:       running,
+			Paused:        paused,
+			ScannedIPs:    int(atomic.LoadInt64(&scannedCount)),
+			SuccessfulIPs: succ,
+			TotalIPs:      totalIPs,
+		})
+	}
+
+	writeProgress(true, false)
+	stopProgress := make(chan struct{})
+	var progressWg sync.WaitGroup
+	progressWg.Add(1)
+	go func() {
+		defer progressWg.Done()
+		ticker := time.NewTicker(400 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ticker.C:
+				if atomic.LoadInt32(&pauseFlag) == 0 {
+					writeProgress(true, false)
+				}
+			case <-stopProgress:
+				return
+			}
+		}
+	}()
+
+	var idxMu sync.Mutex
+	nextIdx := 0
+	nextIP := func() (string, bool) {
+		if atomic.LoadInt32(&pauseFlag) != 0 {
+			return "", false
+		}
+		idxMu.Lock()
+		defer idxMu.Unlock()
+		if atomic.LoadInt32(&pauseFlag) != 0 || nextIdx >= len(ipList) {
+			return "", false
+		}
+		ip := ipList[nextIdx]
+		nextIdx++
+		return ip, true
+	}
+
+	var abortedMu sync.Mutex
+	var abortedIPs []string
 	var wg sync.WaitGroup
 	for i := 0; i < threadsCount; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for ip := range jobs {
-				scan(&C, &Worker, ip)
+			for {
+				ip, ok := nextIP()
+				if !ok {
+					return
+				}
+				if !scan(pauseCtx, &pauseFlag, &C, &Worker, ip, &scannedCount) {
+					abortedMu.Lock()
+					abortedIPs = append(abortedIPs, ip)
+					abortedMu.Unlock()
+				}
 			}
 		}()
 	}
-	for _, ip := range ipList {
-		jobs <- ip
-	}
-	close(jobs)
 	wg.Wait()
+	close(stopProgress)
+	progressWg.Wait()
+
+	if atomic.LoadInt32(&pauseFlag) != 0 {
+		idxMu.Lock()
+		tail := ipList[nextIdx:]
+		idxMu.Unlock()
+
+		abortedMu.Lock()
+		remaining := make([]string, 0, len(abortedIPs)+len(tail))
+		remaining = append(remaining, abortedIPs...)
+		abortedMu.Unlock()
+		remaining = append(remaining, tail...)
+
+		if err := writeRemainingIPsAtomic(config.RemainingIPsPath, remaining); err != nil {
+			fmt.Println("Failed to write remaining IPs checkpoint:", err)
+		}
+
+		resultsMu.Lock()
+		snapshot := copyRows(results)
+		if len(snapshot) > 0 {
+			if err := saveResults(copyRows(snapshot), config.FinalResultsPathSorted, true); err != nil {
+				fmt.Println("Failed to save sorted results on pause:", err)
+			}
+		}
+		resultsMu.Unlock()
+
+		scannedNow := int(atomic.LoadInt64(&scannedCount))
+		cp := config.CheckpointState{
+			Paused:           true,
+			TotalIPs:         totalIPs,
+			ScannedIPs:       scannedNow,
+			SuccessfulIPs:    len(snapshot),
+			FinalResultsPath: config.FinalResultsPathSorted,
+			CSVInterimPath:   config.CSVInterimResultsPath,
+			JSONInterimPath:  config.JSONInterimResultsPath,
+			Results:          snapshot,
+		}
+		if err := config.WriteJSONAtomic(config.CheckpointPath, cp); err != nil {
+			fmt.Println("Failed to write pause checkpoint:", err)
+		}
+		writeProgress(false, true)
+		fmt.Printf("\n[PAUSED] Progress saved: %d/%d IPs scanned (%d OK, %d remaining). Click Resume to continue.\n",
+			scannedNow, totalIPs, len(snapshot), len(remaining))
+		return true
+	}
 
 	resultsMu.Lock()
-	finalResults := make([][]string, len(results))
-	copy(finalResults, results)
-	resultsMu.Unlock()
+	finalResults := copyRows(results)
+	succCount := len(results)
 	if len(finalResults) > 0 {
 		if err := saveResults(finalResults, config.FinalResultsPathSorted, true); err != nil {
 			fmt.Println("Failed to write sorted results:", err)
 		}
 	}
+	resultsMu.Unlock()
+
+	_ = os.Remove(config.CheckpointPath)
+	_ = os.Remove(config.RemainingIPsPath)
+	_ = config.WriteJSONAtomic(config.ProgressPath, config.ProgressState{
+		Running:       false,
+		Paused:        false,
+		ScannedIPs:    int(atomic.LoadInt64(&scannedCount)),
+		SuccessfulIPs: succCount,
+		TotalIPs:      totalIPs,
+	})
+	return false
 }
 
 func saveResults(values [][]string, savePath string, shouldSort bool) error {
@@ -419,14 +696,18 @@ func saveResults(values [][]string, savePath string, shouldSort bool) error {
 		})
 	}
 
-	// write the values to file
+	// write the values atomically to file
 	var lines []string
 	for _, res := range values {
 		lines = append(lines, strings.Join(res, " "))
 	}
 	data := []byte(strings.Join(lines, "\n") + "\n")
-	err := os.WriteFile(savePath, data, 0644)
-	if err != nil {
+	tmpPath := savePath + ".tmp"
+	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, savePath); err != nil {
+		_ = os.Remove(tmpPath)
 		return err
 	}
 

@@ -39,6 +39,10 @@
             <div class="td"><strong id="cfscanner-state">Stopped</strong></div>
           </div>
           <div class="tr">
+            <div class="td left">Scanned IPs</div>
+            <div class="td" id="cfscanner-scanned">0</div>
+          </div>
+          <div class="tr">
             <div class="td left">Successful IPs</div>
             <div class="td" id="cfscanner-success">0</div>
           </div>
@@ -50,13 +54,14 @@
 
         <div class="cfscanner-actions">
           <button id="cfscanner-toggle" type="button" class="cbi-button">Start Scan</button>
+          <button id="cfscanner-stop" type="button" class="cbi-button hidden">Stop Scan</button>
           <a href="/profile" class="cbi-button" style="text-decoration:none;">Profile</a>
         </div>
       </div>
 
       <div class="cbi-section">
         <h3>Sorted Results (up to 100 IPs)</h3>
-        <pre id="cfscanner-results">No completed scan result yet.</pre>
+        <div id="cfscanner-results" class="results-table-wrap">No completed scan result yet.</div>
       </div>
 
       <div class="cbi-section">

@@ -28,6 +28,15 @@ app.post('/api/cfscanner/start', (_req: Request, res: Response) => {
   res.json(scanner.start());
 });
 
+app.post('/api/cfscanner/pause', async (_req: Request, res: Response) => {
+  const result = await scanner.pause();
+  res.json(result);
+});
+
+app.post('/api/cfscanner/resume', (_req: Request, res: Response) => {
+  res.json(scanner.resume());
+});
+
 app.post('/api/cfscanner/stop', async (_req: Request, res: Response) => {
   const result = await scanner.stop();
   res.json(result);

@@ -56,6 +56,14 @@
         </div>
 
         <div class="cbi-value">
+          <label class="cbi-value-title" for="field-serial_speedtest">Per-IP bandwidth test (1 IP at a time)</label>
+          <div class="cbi-value-field">
+            <input id="field-serial_speedtest" name="serial_speedtest" type="checkbox">
+            <div class="cbi-value-description">Keep port-443 checks parallel across threads, but test download/upload bandwidth one IP at a time so each IP uses full available bandwidth.</div>
+          </div>
+        </div>
+
+        <div class="cbi-value">
           <label class="cbi-value-title" for="field-fronting">Enable fronting test</label>
           <div class="cbi-value-field">
             <input id="field-fronting" name="fronting" type="checkbox">
@@ -77,6 +85,14 @@
           <label class="cbi-value-title" for="field-download_speed">Minimum download speed (KB/s)</label>
           <div class="cbi-value-field">
             <input id="field-download_speed" name="download_speed" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-download_size">Download size per IP (KB)</label>
+          <div class="cbi-value-field">
+            <input id="field-download_size" name="download_size" type="number" min="0" step="any" placeholder="0">
+            <div class="cbi-value-description">Payload size downloaded per IP in KB (for example 1000 = 1 MB). Set to 0 to match Minimum download speed.</div>
           </div>
         </div>
 

@@ -56,6 +56,10 @@ return view.extend({
 		o.default = '1';
 		o.description = _('Randomize IP scan order across selected subnets so active ranges are tested sooner.');
 
+		o = s.option(form.Flag, 'serial_speedtest', _('Per-IP bandwidth test (1 IP at a time)'));
+		o.default = '1';
+		o.description = _('Keep port-443 checks parallel across threads, but test download/upload bandwidth one IP at a time so each IP uses full available bandwidth.');
+
 		o = s.option(form.Flag, 'fronting', _('Enable fronting test'));
 		o.default = '0';
 
@@ -67,6 +71,12 @@ return view.extend({
 		o = s.option(form.Value, 'download_speed', _('Minimum download speed (KB/s)'));
 		o.datatype = 'ufloat';
 		o.default = '50';
+
+		o = s.option(form.Value, 'download_size', _('Download size per IP (KB)'));
+		o.datatype = 'ufloat';
+		o.default = '0';
+		o.placeholder = '0';
+		o.description = _('Payload size downloaded per IP in KB (for example 1000 = 1 MB). Set to 0 to match Minimum download speed.');
 
 		o = s.option(form.Value, 'download_time', _('Download test duration (seconds)'));
 		o.datatype = 'ufloat';
