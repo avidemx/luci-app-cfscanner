@@ -18,6 +18,8 @@ func envPath(name, fallback string) string {
 	return fallback
 }
 
+const HTTPSetupGrace = 5 * time.Second
+
 var (
 	PROGRAMDIR, _          = filepath.Abs(filepath.Dir(os.Args[0]))
 	DIR                    = envPath("CFSCANNER_CONFIG_DIR", filepath.Join(PROGRAMDIR, "config"))
@@ -49,6 +51,11 @@ Maximum Upload Time : %v%v%v
 Fronting Timeout : %v%v%v
 Maximum Download Latency : %v%v%v
 Maximum Upload Latency : %v%v%v
+HTTP Setup Grace : %v%v%v
+Effective Download Header Timeout : %v%v%v
+Effective Download Total Timeout : %v%v%v
+Effective Upload Header Timeout : %v%v%v
+Effective Upload Total Timeout : %v%v%v
 Number of Tries : %v%v%v
 Xray-core : %v%v%v
 Xray-loglevel : %v%v%v
@@ -71,6 +78,11 @@ Total Threads : %v%v%v
 		utils.Colors.OKBLUE, C.Config.FrontingTimeout, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Download.MaxDlLatency, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Upload.MaxUlLatency, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, HTTPSetupGrace, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, time.Duration(C.Worker.Download.MaxDlLatency*float64(time.Second))+HTTPSetupGrace, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, time.Duration((C.Worker.Download.MaxDlTime+C.Worker.Download.MaxDlLatency)*float64(time.Second))+HTTPSetupGrace, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, time.Duration(C.Worker.Upload.MaxUlLatency*float64(time.Second))+HTTPSetupGrace, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, time.Duration((C.Worker.Upload.MaxUlTime+C.Worker.Upload.MaxUlLatency)*float64(time.Second))+HTTPSetupGrace, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.NTries, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Worker.Vpn, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.LogLevel, utils.Colors.ENDC,
