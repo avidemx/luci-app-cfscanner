@@ -15,7 +15,7 @@ func UploadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, total
 	startTime := time.Now()
 	req, err := http.NewRequest("POST", "https://speed.cloudflare.com/__up", strings.NewReader(strings.Repeat("0", nBytes)))
 	if err != nil {
-		return 0, 0, fmt.Errorf("error awaiting upload response (header timeout %s, total timeout %s): %w", headerTimeout, totalTimeout, err)
+		return 0, 0, fmt.Errorf("error creating upload request: %w", err)
 	}
 
 	// set proxy to request
@@ -38,7 +38,7 @@ func UploadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, total
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, fmt.Errorf("error awaiting upload response (header timeout %s, total timeout %s): %w", headerTimeout, totalTimeout, err)
 	}
 	defer func(Body io.ReadCloser) {
 		err := Body.Close()
