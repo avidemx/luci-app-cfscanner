@@ -30,17 +30,18 @@ heading to empty the current scan log. **CFScanner → Settings** contains separ
 Connection, Scan Settings and Speed Tests tabs.
 
 The Start/Stop control waits for the scanner process to reach the requested state
-before reporting success. The subnet setting accepts a file path, single IP or
-CIDR. The upstream subnet list is bundled by default. Upload testing and fronting
-testing are disabled by default.
+before reporting success. The process state is identified by the actual
+`/usr/bin/cfscanner` executable, not by a generic process-name match. The subnet
+setting accepts a file path, single IP or CIDR. The upstream subnet list is bundled
+by default. Upload testing and fronting testing are disabled by default.
 
 The app runs within LuCI; it does not create a separate web server. The procd
 service stores runtime configuration under `/var/run/cfscanner`, results under
 `/var/lib/cfscanner/results` and logs under `/var/log/cfscanner`.
 
-## Manual UI testing without a package build
+## Manual UI and service testing without a package build
 
-The LuCI files can be copied to the router for a quick interface test:
+The following files can be copied to the router for a manual test:
 
 - `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js` →
   `/www/luci-static/resources/view/cfscanner/index.js`
@@ -50,14 +51,16 @@ The LuCI files can be copied to the router for a quick interface test:
   `/usr/share/luci/menu.d/luci-app-cfscanner.json`
 - `luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner` →
   `/usr/libexec/rpcd/cfscanner`
+- `luci-app-cfscanner/root/usr/bin/cfscanner-run` →
+  `/usr/bin/cfscanner-run`
 - `luci-app-cfscanner/root/usr/share/rpcd/acl.d/luci-app-cfscanner.json` →
   `/usr/share/rpcd/acl.d/luci-app-cfscanner.json`
 
-After copying the files, make the rpcd helper executable, clear LuCI's menu cache,
-restart rpcd and refresh the browser:
+Make the two RPC/launcher scripts executable, clear LuCI's menu cache, restart
+rpcd and refresh the browser:
 
 ```sh
-chmod 755 /usr/libexec/rpcd/cfscanner
+chmod 755 /usr/libexec/rpcd/cfscanner /usr/bin/cfscanner-run
 rm -f /tmp/luci-indexcache*
 /etc/init.d/rpcd restart
 ```
