@@ -24,8 +24,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Eq '^PKG_RELEASE:=2
-
+          test "$(sed -n 's/^PKG_RELEASE:=//p' luci-app-cfscanner/Makefile)" = "2"
+          test "$(sed -n 's/^LUCI_PKGARCH:=//p' luci-app-cfscanner/Makefile)" = '$(ARCH_PACKAGES)'
+          ! grep -Fq '+cfscanner' luci-app-cfscanner/Makefile
+          test ! -f cfscanner/Makefile
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
