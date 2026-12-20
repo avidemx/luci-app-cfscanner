@@ -106,7 +106,7 @@ return view.extend({
 				E('div', { 'class': 'cbi-page-actions' }, [
 					E('a', {
 						'class': 'cbi-button',
-						'href': L.url('admin/network/cfscanner/main')
+						'href': L.url('admin/services/cfscanner/main')
 					}, _('Back to Dashboard'))
 				]),
 				node
