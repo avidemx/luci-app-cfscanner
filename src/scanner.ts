@@ -1,11 +1,22 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { iterateIps, mean, meanJitter, parseSubnetEntry, parseSubnetLines } from './ipUtils.js';
+import {
+  applyProfileToSettings,
+  deleteProfile as removeProfileFromState,
+  selectProfile as selectProfileInState,
+  upsertProfile,
+  type ProfileInput,
+  type ProfileState,
+} from './profileStore.js';
 import { downloadSpeedTest, frontingTest, tcpReachabilityCheck, uploadSpeedTest } from './speedtest.js';
 import type {
   ActionResponse,
+  AccountProfile,
   CidrOption,
   LogsResponse,
+  ProfileListResponse,
   ResultsResponse,
   ScannerProtocol,
   ScannerSettings,
@@ -18,9 +29,10 @@ import type {
 const DEFAULT_SUBNET_PATH = '/usr/share/cfscanner/cf.local.iplist';
 const CLOUDFLARE_SUBNET_FILE = path.resolve(process.cwd(), 'data', 'cf.local.iplist');
 const CLOUDFRONT_SUBNET_FILE = path.resolve(process.cwd(), 'data', 'cloudfront.local.iplist');
+const PROFILE_STATE_FILE = process.env.CFSCANNER_PROFILES_FILE || path.join(os.tmpdir(), 'cfscanner-profiles-state.json');
 const HTTP_SETUP_GRACE_MS = 5000;
-const MAX_LOG_LINES = 500;
-const RETURN_LOG_LINES = 150;
+const MAX_LOG_LINES = 200;
+const RETURN_LOG_LINES = 200;
 const MAX_RESULTS_DISPLAY = 100;
 
 const UUID_REGEX = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
@@ -72,6 +84,7 @@ export class CFScannerService {
   private readonly cloudflareSet: Set<string>;
   private readonly cloudfrontSet: Set<string>;
   private settings: ScannerSettings;
+  private profileState: ProfileState = { activeProfileId: '', profiles: [] };
 
   private running = false;
   private paused = false;
@@ -99,6 +112,7 @@ export class CFScannerService {
 
     this.settings = {
       enabled: '1',
+      active_profile_id: '',
       protocol: 'vmess',
       uuid: '',
       host: '',
@@ -123,6 +137,130 @@ export class CFScannerService {
       upload_latency: '3',
       fronting: '0',
       fronting_timeout: '1',
+    };
+
+    this.loadPersistedProfileState();
+  }
+
+  private loadPersistedProfileState(): void {
+    try {
+      if (!fs.existsSync(PROFILE_STATE_FILE)) return;
+      const raw = JSON.parse(fs.readFileSync(PROFILE_STATE_FILE, 'utf-8')) as Partial<ProfileState>;
+      if (!raw || !Array.isArray(raw.profiles)) return;
+      const profiles = raw.profiles.filter(
+        (p): p is AccountProfile =>
+          Boolean(p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.host === 'string')
+      );
+      const activeId = typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '';
+      const active = profiles.find((p) => p.id === activeId) ?? null;
+      this.profileState = {
+        activeProfileId: active ? active.id : '',
+        profiles,
+      };
+      if (active) {
+        this.settings = applyProfileToSettings(this.settings, active);
+      }
+    } catch {
+      // Ignore corrupt/missing profile state file
+    }
+  }
+
+  private persistProfileState(): void {
+    try {
+      fs.writeFileSync(PROFILE_STATE_FILE, JSON.stringify(this.profileState, null, 2), 'utf-8');
+    } catch {
+      // Non-fatal in ephemeral environments
+    }
+  }
+
+  public getProfiles(): ProfileListResponse {
+    return {
+      activeProfileId: this.profileState.activeProfileId,
+      profiles: this.profileState.profiles.map((p) => ({ ...p })),
+    };
+  }
+
+  public saveProfile(
+    input: ProfileInput & { activate?: boolean }
+  ): { ok: boolean; message: string; profile?: AccountProfile; activeProfileId: string; profiles: AccountProfile[]; settings: ScannerSettings } {
+    const isEdit = Boolean(typeof input.id === 'string' && input.id.trim());
+    const activate = typeof input.activate === 'boolean' ? input.activate : !isEdit;
+    const outcome = upsertProfile(this.profileState, input, activate);
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        message: outcome.message,
+        ...this.getProfiles(),
+        settings: this.getSettings(),
+      };
+    }
+
+    this.profileState = outcome.state;
+    if (this.profileState.activeProfileId === outcome.profile.id) {
+      this.settings = applyProfileToSettings(this.settings, outcome.profile);
+    }
+    this.persistProfileState();
+
+    return {
+      ok: true,
+      message: isEdit
+        ? `Profile "${outcome.profile.name}" updated`
+        : `Profile "${outcome.profile.name}" saved`,
+      profile: { ...outcome.profile },
+      ...this.getProfiles(),
+      settings: this.getSettings(),
+    };
+  }
+
+  public selectProfile(
+    id: string
+  ): { ok: boolean; message: string; profile?: AccountProfile; activeProfileId: string; profiles: AccountProfile[]; settings: ScannerSettings } {
+    const outcome = selectProfileInState(this.profileState, id);
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        message: outcome.message,
+        ...this.getProfiles(),
+        settings: this.getSettings(),
+      };
+    }
+
+    this.profileState = outcome.state;
+    this.settings = applyProfileToSettings(this.settings, outcome.profile);
+    this.persistProfileState();
+
+    return {
+      ok: true,
+      message: `Active profile switched to "${outcome.profile.name}"`,
+      profile: { ...outcome.profile },
+      ...this.getProfiles(),
+      settings: this.getSettings(),
+    };
+  }
+
+  public deleteProfile(
+    id: string
+  ): { ok: boolean; message: string; activeProfileId: string; profiles: AccountProfile[]; settings: ScannerSettings } {
+    const target = this.profileState.profiles.find((p) => p.id === id.trim());
+    const outcome = removeProfileFromState(this.profileState, id);
+    if (!outcome.ok) {
+      return {
+        ok: false,
+        message: outcome.message,
+        ...this.getProfiles(),
+        settings: this.getSettings(),
+      };
+    }
+
+    this.profileState = outcome.state;
+    this.settings = applyProfileToSettings(this.settings, outcome.activeProfile);
+    this.persistProfileState();
+
+    return {
+      ok: true,
+      message: target ? `Profile "${target.name}" deleted` : 'Profile deleted',
+      ...this.getProfiles(),
+      settings: this.getSettings(),
     };
   }
 
@@ -202,6 +340,10 @@ export class CFScannerService {
 
     const next: ScannerSettings = {
       enabled: input.enabled === '0' ? '0' : input.enabled === '1' ? '1' : this.settings.enabled,
+      active_profile_id:
+        typeof input.active_profile_id === 'string'
+          ? input.active_profile_id.trim()
+          : this.settings.active_profile_id,
       protocol: this.normalizeProtocol(input.protocol ?? this.settings.protocol),
       uuid: typeof input.uuid === 'string' ? input.uuid.trim() : this.settings.uuid,
       host: typeof input.host === 'string' ? input.host.trim() : this.settings.host,
@@ -373,10 +515,12 @@ export class CFScannerService {
   }
 
   private appendLog(line: string): void {
-    this.logs.push(line);
-    if (this.logs.length > MAX_LOG_LINES) {
-      this.logs.splice(0, this.logs.length - MAX_LOG_LINES);
+    if (this.logs.length >= MAX_LOG_LINES) {
+      this.logs = [
+        `${formatTimestamp()} [LOG] Auto-cleared scan log after reaching ${MAX_LOG_LINES} lines (progress preserved).`,
+      ];
     }
+    this.logs.push(line);
   }
 
   public getStatus(): StatusResponse {

@@ -7,8 +7,10 @@ import (
 	"CFScanner/utils"
 	"CFScanner/vpn"
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"os"
@@ -23,6 +25,8 @@ import (
 	"syscall"
 	"time"
 )
+
+const maxAutoClearLogLines = 200
 
 var (
 	results     [][]string
@@ -464,6 +468,44 @@ func writeRemainingIPsAtomic(targetPath string, remaining []string) error {
 	return nil
 }
 
+func countFileLines(path string) (int, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+
+	buf := make([]byte, 32*1024)
+	lines := 0
+	for {
+		n, readErr := f.Read(buf)
+		if n > 0 {
+			lines += bytes.Count(buf[:n], []byte{'\n'})
+		}
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			return lines, readErr
+		}
+	}
+	return lines, nil
+}
+
+func maybeClearLogFile(path string, maxLines int) (bool, error) {
+	if path == "" || maxLines <= 0 {
+		return false, nil
+	}
+	lines, err := countFileLines(path)
+	if err != nil || lines < maxLines {
+		return false, err
+	}
+	if err := os.Truncate(path, 0); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func Start(C config.Configuration, Worker config.Worker, ipList []string, threadsCount int) {
 	_ = StartWithResume(C, Worker, ipList, threadsCount, len(ipList), 0, nil)
 }
@@ -553,18 +595,28 @@ func StartWithResume(
 	}
 
 	writeProgress(true, false)
+	logFilePath := strings.TrimSpace(os.Getenv("CFSCANNER_LOG_FILE"))
 	stopProgress := make(chan struct{})
 	var progressWg sync.WaitGroup
 	progressWg.Add(1)
 	go func() {
 		defer progressWg.Done()
-		ticker := time.NewTicker(400 * time.Millisecond)
-		defer ticker.Stop()
+		progressTicker := time.NewTicker(400 * time.Millisecond)
+		logTicker := time.NewTicker(250 * time.Millisecond)
+		defer progressTicker.Stop()
+		defer logTicker.Stop()
 		for {
 			select {
-			case <-ticker.C:
+			case <-progressTicker.C:
 				if atomic.LoadInt32(&pauseFlag) == 0 {
 					writeProgress(true, false)
+				}
+			case <-logTicker.C:
+				if logFilePath != "" {
+					if cleared, _ := maybeClearLogFile(logFilePath, maxAutoClearLogLines); cleared {
+						fmt.Printf("%s [LOG] Auto-cleared scan log after reaching %d lines (progress preserved).\n",
+							time.Now().Format("2006/01/02 15:04:05"), maxAutoClearLogLines)
+					}
 				}
 			case <-stopProgress:
 				return

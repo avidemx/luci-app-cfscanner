@@ -1,9 +1,16 @@
 'use strict';
 'require view';
 'require rpc';
+'require uci';
 'require ui';
 'require dom';
 'require poll';
+
+var callUciCommit = rpc.declare({
+	object: 'uci',
+	method: 'commit',
+	params: [ 'config' ]
+});
 
 var callStatus = rpc.declare({
 	object: 'cfscanner',
@@ -100,11 +107,89 @@ return view.extend({
 	busy: false,
 	logBusy: false,
 	liveBusy: false,
+	profileBusy: false,
 	livePoll: null,
 	logsInitialized: false,
 
 	load: function() {
-		return Promise.all([ callStatus(), callResults(), callLogs() ]);
+		return Promise.all([ callStatus(), callResults(), callLogs(), uci.load('cfscanner') ]);
+	},
+
+	getSavedProfiles: function() {
+		return uci.sections('cfscanner', 'profile').map(function(sec) {
+			return {
+				id: sec['.name'],
+				name: sec.name || sec['.name'],
+				protocol: sec.protocol || 'vmess',
+				uuid: sec.uuid || '',
+				host: sec.host || '',
+				port: sec.port || '443',
+				path: sec.path || '/api01'
+			};
+		});
+	},
+
+	renderProfileSelectOptions: function(selectEl, locked) {
+		if (!selectEl)
+			return;
+		var profiles = this.getSavedProfiles();
+		var activeId = uci.get('cfscanner', 'main', 'active_profile') || '';
+
+		dom.content(selectEl, []);
+		if (profiles.length === 0) {
+			selectEl.appendChild(E('option', { 'value': '' }, _('No saved profiles yet')));
+			selectEl.disabled = true;
+			return;
+		}
+
+		selectEl.appendChild(E('option', { 'value': '' }, _('-- Select a profile --')));
+		profiles.forEach(function(prof) {
+			var attrs = { 'value': prof.id };
+			if (prof.id === activeId)
+				attrs.selected = 'selected';
+			selectEl.appendChild(E('option', attrs,
+				prof.name + ' (' + prof.protocol.toUpperCase() + ' - ' + prof.host + ')'));
+		});
+		selectEl.disabled = Boolean(this.profileBusy || locked);
+	},
+
+	handleProfileChange: function(ev) {
+		var selectEl = ev && ev.target;
+		var nextId = selectEl ? selectEl.value : '';
+		if (!nextId || this.profileBusy)
+			return;
+
+		var target = this.getSavedProfiles().filter(function(p) { return p.id === nextId; })[0];
+		if (!target)
+			return;
+
+		this.profileBusy = true;
+		if (selectEl)
+			selectEl.disabled = true;
+
+		uci.set('cfscanner', 'main', 'active_profile', target.id);
+		uci.set('cfscanner', 'main', 'protocol', target.protocol);
+		uci.set('cfscanner', 'main', 'uuid', target.uuid);
+		uci.set('cfscanner', 'main', 'host', target.host);
+		uci.set('cfscanner', 'main', 'port', target.port);
+		uci.set('cfscanner', 'main', 'path', target.path);
+
+		Promise.resolve(uci.save()).then(function() {
+			return callUciCommit('cfscanner');
+		}).then(function() {
+			uci.unload('cfscanner');
+			return uci.load('cfscanner');
+		}).then(function() {
+			if (ui && ui.changes && typeof ui.changes.update === 'function')
+				ui.changes.update();
+			ui.addNotification(null, E('p', {}, _('Active profile switched to: ') + target.name));
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {}, _('Unable to switch profile: ') + (err && err.message ? err.message : String(err))), 'error');
+		}).finally(function() {
+			this.profileBusy = false;
+			if (selectEl)
+				this.renderProfileSelectOptions(selectEl, false);
+		}.bind(this));
 	},
 
 	withTimeout: function(promise, timeoutMs, message) {
@@ -175,6 +260,10 @@ return view.extend({
 			clearLogs.disabled = false;
 			clearLogs.removeAttribute('disabled');
 		}
+
+		var profileSelect = document.getElementById('cfscanner-profile-select');
+		if (profileSelect)
+			this.renderProfileSelectOptions(profileSelect, Boolean(status.running || status.paused));
 	},
 
 	refresh: function() {
@@ -217,6 +306,9 @@ return view.extend({
 				dom.content(toggle, status.running ? _('Pause Scan') : (status.paused ? _('Resume Scan') : _('Start Scan')));
 			if (stopBtn && !self.busy)
 				stopBtn.style.display = (status.running || status.paused) ? 'inline-block' : 'none';
+			var profileSelect = document.getElementById('cfscanner-profile-select');
+			if (profileSelect && !self.profileBusy && self.getSavedProfiles().length > 0)
+				profileSelect.disabled = Boolean(status.running || status.paused);
 		}).catch(function(err) {
 			if (window.console && console.warn)
 				console.warn('CFScanner live status update failed:', err);
@@ -419,12 +511,23 @@ return view.extend({
 		var status = data[0] || {};
 		var results = data[1] || {};
 		var logs = data[2] || {};
+		var profileSelect = E('select', {
+			'id': 'cfscanner-profile-select',
+			'style': 'min-width:210px;max-width:340px;',
+			'change': ui.createHandlerFn(this, 'handleProfileChange')
+		});
+		this.renderProfileSelectOptions(profileSelect, Boolean(status.running || status.paused));
+
 		var root = E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'class': 'cbi-section' }, [
 				E('h2', {}, _('Cloudflare Scanner')),
 				E('p', { 'class': 'alert-message notice' },
 					_('Scan Cloudflare edge IPs through a VMess, Trojan or VLESS WebSocket/TLS endpoint. Configure the connection before starting.')),
 				E('div', { 'class': 'table' }, [
+					E('div', { 'class': 'tr' }, [
+						E('div', { 'class': 'td left' }, _('Active Profile')),
+						E('div', { 'class': 'td' }, [ profileSelect ])
+					]),
 					E('div', { 'class': 'tr' }, [
 						E('div', { 'class': 'td left' }, _('Status')),
 						E('div', { 'class': 'td' },

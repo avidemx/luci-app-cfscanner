@@ -6,7 +6,8 @@
     logBusy: false,
     liveBusy: false,
     liveTimer: null,
-    logsInitialized: false
+    logsInitialized: false,
+    profileBusy: false
   };
 
   function stripAnsi(text) {
@@ -114,6 +115,53 @@
     return fetchJson('/api/cfscanner/clear_logs', { method: 'POST' });
   }
 
+  function callProfiles() {
+    return fetchJson('/api/cfscanner/profiles');
+  }
+
+  function callSelectProfile(id) {
+    return fetchJson('/api/cfscanner/profiles/select', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: id })
+    });
+  }
+
+  function renderProfileSelect(profileData, scannerStatus) {
+    var select = document.getElementById('cfscanner-profile-select');
+    if (!select) return;
+
+    var profiles = Array.isArray(profileData && profileData.profiles) ? profileData.profiles : [];
+    var activeId = (profileData && profileData.activeProfileId) || '';
+    var locked = Boolean(scannerStatus && (scannerStatus.running || scannerStatus.paused));
+
+    select.innerHTML = '';
+    if (profiles.length === 0) {
+      var emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = 'No saved profiles yet';
+      select.appendChild(emptyOpt);
+      select.disabled = true;
+      return;
+    }
+
+    var placeholder = document.createElement('option');
+    placeholder.value = '';
+    placeholder.textContent = '-- Select a profile --';
+    select.appendChild(placeholder);
+
+    profiles.forEach(function (prof) {
+      var opt = document.createElement('option');
+      opt.value = prof.id;
+      opt.textContent = prof.name + ' (' + String(prof.protocol || 'vmess').toUpperCase() + ' - ' + prof.host + ')';
+      if (prof.id === activeId) {
+        opt.selected = true;
+      }
+      select.appendChild(opt);
+    });
+    select.disabled = state.profileBusy || locked;
+  }
+
   function withTimeout(promise, timeoutMs, message) {
     var timer;
     var timeout = new Promise(function (_resolve, reject) {
@@ -207,10 +255,19 @@
     if (clearLogs) {
       clearLogs.disabled = false;
     }
+
+    if (data[3]) {
+      renderProfileSelect(data[3], status);
+    } else {
+      var profileSelect = document.getElementById('cfscanner-profile-select');
+      if (profileSelect && profileSelect.options.length > 1) {
+        profileSelect.disabled = state.profileBusy || Boolean(status.running || status.paused);
+      }
+    }
   }
 
   function refresh() {
-    return Promise.all([callStatus(), callResults(), callLogs()]).then(updatePanels);
+    return Promise.all([callStatus(), callResults(), callLogs(), callProfiles()]).then(updatePanels);
   }
 
   function refreshLive() {
@@ -250,6 +307,10 @@
         }
         if (stopBtn && !state.busy) {
           stopBtn.classList.toggle('hidden', !(status.running || status.paused));
+        }
+        var profileSelect = document.getElementById('cfscanner-profile-select');
+        if (profileSelect && profileSelect.options.length > 1 && !state.profileBusy) {
+          profileSelect.disabled = Boolean(status.running || status.paused);
         }
       }).catch(function (err) {
         console.warn('CFScanner live status update failed:', err);
@@ -408,10 +469,28 @@
     var toggle = document.getElementById('cfscanner-toggle');
     var stopBtn = document.getElementById('cfscanner-stop');
     var clearLogs = document.getElementById('cfscanner-clear-logs');
+    var profileSelect = document.getElementById('cfscanner-profile-select');
 
     if (toggle) toggle.addEventListener('click', handleToggle);
     if (stopBtn) stopBtn.addEventListener('click', handleStop);
     if (clearLogs) clearLogs.addEventListener('click', handleClearLogs);
+    if (profileSelect) {
+      profileSelect.addEventListener('change', function (e) {
+        var nextId = e.target.value;
+        if (!nextId || state.profileBusy) return;
+        state.profileBusy = true;
+        profileSelect.disabled = true;
+        callSelectProfile(nextId).then(function (reply) {
+          renderProfileSelect(reply, { running: false, paused: false });
+          addNotification((reply && reply.message) || 'Active profile updated', 'success');
+        }).catch(function (err) {
+          addNotification('Unable to switch profile: ' + err.message, 'error');
+        }).finally(function () {
+          state.profileBusy = false;
+          refresh();
+        });
+      });
+    }
 
     refresh().catch(function (err) {
       addNotification('Unable to load scanner status: ' + err.message, 'error');

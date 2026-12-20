@@ -57,6 +57,38 @@ app.post('/api/cfscanner/settings', (req: Request, res: Response) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
+app.get('/api/cfscanner/profiles', (_req: Request, res: Response) => {
+  res.json(scanner.getProfiles());
+});
+
+app.post('/api/cfscanner/profiles', (req: Request, res: Response) => {
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const result = scanner.saveProfile({
+    id: typeof body.id === 'string' ? body.id : undefined,
+    name: typeof body.name === 'string' ? body.name : undefined,
+    protocol: typeof body.protocol === 'string' ? body.protocol : undefined,
+    uuid: typeof body.uuid === 'string' ? body.uuid : undefined,
+    host: typeof body.host === 'string' ? body.host : undefined,
+    port: typeof body.port === 'string' || typeof body.port === 'number' ? body.port : undefined,
+    path: typeof body.path === 'string' ? body.path : undefined,
+    activate: typeof body.activate === 'boolean' ? body.activate : undefined,
+  });
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.post('/api/cfscanner/profiles/select', (req: Request, res: Response) => {
+  const id = typeof req.body?.id === 'string' ? req.body.id : '';
+  const result = scanner.selectProfile(id);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
+app.delete('/api/cfscanner/profiles/:id', (req: Request, res: Response) => {
+  const rawId = req.params.id;
+  const id = Array.isArray(rawId) ? rawId[0] || '' : rawId || '';
+  const result = scanner.deleteProfile(id);
+  res.status(result.ok ? 200 : 400).json(result);
+});
+
 app.get('/api/cfscanner/subnets/catalog', (_req: Request, res: Response) => {
   res.json(scanner.getSubnetCatalog());
 });

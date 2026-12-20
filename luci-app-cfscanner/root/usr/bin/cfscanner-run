@@ -1,10 +1,11 @@
 #!/bin/sh
 
-LOG_FILE=/var/log/cfscanner/scan.log
+LOG_FILE="${CFSCANNER_LOG_FILE:-/var/log/cfscanner/scan.log}"
+export CFSCANNER_LOG_FILE="$LOG_FILE"
 RUN_DIR=/var/run/cfscanner
 PID_FILE=$RUN_DIR/cfscanner.pid
 
-mkdir -p "$RUN_DIR" /var/log/cfscanner
+mkdir -p "$RUN_DIR" "${LOG_FILE%/*}"
 umask 077
 printf '%s\n' "$$" > "$PID_FILE"
 

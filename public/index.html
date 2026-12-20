@@ -35,6 +35,17 @@
 
         <div class="table">
           <div class="tr">
+            <div class="td left"><label for="cfscanner-profile-select">Active Profile</label></div>
+            <div class="td">
+              <div class="dashboard-profile-row">
+                <select id="cfscanner-profile-select" class="inline-profile-select" aria-label="Active Profile">
+                  <option value="">No saved profile</option>
+                </select>
+                <a href="/profile" class="dashboard-profile-link">Manage Profiles</a>
+              </div>
+            </div>
+          </div>
+          <div class="tr">
             <div class="td left">Status</div>
             <div class="td"><strong id="cfscanner-state">Stopped</strong></div>
           </div>
@@ -55,7 +66,6 @@
         <div class="cfscanner-actions">
           <button id="cfscanner-toggle" type="button" class="cbi-button">Start Scan</button>
           <button id="cfscanner-stop" type="button" class="cbi-button hidden">Stop Scan</button>
-          <a href="/profile" class="cbi-button" style="text-decoration:none;">Profile</a>
         </div>
       </div>
 

@@ -33,11 +33,26 @@ is_decimal() {
 start_service() {
 	config_load "$CONFIG"
 
+	config_get active_profile main active_profile ''
 	config_get protocol main protocol vmess
 	config_get uuid main uuid
 	config_get host main host
 	config_get port main port 443
 	config_get path main path /api01
+	if [ -n "$active_profile" ]; then
+		config_get p_protocol "$active_profile" protocol ''
+		config_get p_uuid "$active_profile" uuid ''
+		config_get p_host "$active_profile" host ''
+		config_get p_port "$active_profile" port ''
+		config_get p_path "$active_profile" path ''
+		[ -n "$p_host" ] && {
+			[ -n "$p_protocol" ] && protocol="$p_protocol"
+			[ -n "$p_uuid" ] && uuid="$p_uuid"
+			host="$p_host"
+			[ -n "$p_port" ] && port="$p_port"
+			[ -n "$p_path" ] && path="$p_path"
+		}
+	fi
 	config_get threads main threads 4
 	config_get subnets main subnets /usr/share/cfscanner/cf.local.iplist
 	config_get subnet_source_mode main subnet_source_mode cloudflare
@@ -230,7 +245,8 @@ start_service() {
 	procd_set_param env \
 		"CFSCANNER_CONFIG_DIR=$CONFIG_DIR" \
 		"CFSCANNER_RESULT_DIR=$RESULT_DIR" \
-		"CFSCANNER_STATE_DIR=$STATE_DIR"
+		"CFSCANNER_STATE_DIR=$STATE_DIR" \
+		"CFSCANNER_LOG_FILE=$LOG_FILE"
 	procd_set_param stdout 1
 	procd_set_param stderr 1
 	procd_close_instance

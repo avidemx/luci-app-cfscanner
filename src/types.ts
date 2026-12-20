@@ -1,6 +1,21 @@
 export type ScannerProtocol = 'vmess' | 'trojan' | 'vless';
 export type SubnetSourceMode = 'cloudflare' | 'cloudfront' | 'manual';
 
+export interface AccountProfile {
+  id: string;
+  name: string;
+  protocol: ScannerProtocol;
+  uuid: string;
+  host: string;
+  port: string;
+  path: string;
+}
+
+export interface ProfileListResponse {
+  activeProfileId: string;
+  profiles: AccountProfile[];
+}
+
 export interface CidrOption {
   cidr: string;
   ipCount: number;
@@ -8,6 +23,7 @@ export interface CidrOption {
 
 export interface ScannerSettings {
   enabled: '0' | '1';
+  active_profile_id: string;
   protocol: ScannerProtocol;
   uuid: string;
   host: string;

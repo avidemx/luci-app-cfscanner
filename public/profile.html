@@ -25,14 +25,46 @@
   <main class="main-content">
     <div id="profile-notifications" class="notifications" aria-live="polite"></div>
 
-    <form id="profile-form" class="cbi-map">
+    <div class="cbi-map">
       <h2>Profile</h2>
       <p class="cbi-map-descr">
-        Configure your Xray WebSocket/TLS account endpoint and credential. The selected protocol is used by the scanner configuration.
+        Save multiple Xray WebSocket/TLS account profiles, switch the active profile for scanning, and edit or delete saved configurations.
       </p>
 
-      <div class="cbi-section">
-        <h3>Xray Account Configuration</h3>
+      <section class="cbi-section" aria-labelledby="saved-profiles-heading">
+        <div class="section-header-row">
+          <h3 id="saved-profiles-heading">Saved Profiles</h3>
+          <button id="profile-new-btn" type="button" class="cbi-button">Add Profile</button>
+        </div>
+
+        <div class="profile-selector-bar">
+          <div class="profile-selector-group">
+            <label for="active-profile-select">Active Profile</label>
+            <select id="active-profile-select" name="active_profile_id">
+              <option value="">No saved profile selected</option>
+            </select>
+          </div>
+          <span id="active-profile-summary" class="cbi-value-description" style="margin-top:0;"></span>
+        </div>
+
+        <div id="saved-profiles-table-wrap" class="results-table-wrap">
+          <div class="results-empty">No saved profiles yet. Create a profile below.</div>
+        </div>
+      </section>
+
+      <form id="profile-form" class="cbi-section">
+        <h3 id="profile-form-heading">Add Profile</h3>
+        <input id="field-profile-id" type="hidden" value="">
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-profile-name">Profile Name</label>
+          <div class="cbi-value-field">
+            <input id="field-profile-name" name="name" type="text" maxlength="64" placeholder="e.g. Singapore VMess">
+            <div class="cbi-value-description">
+              A friendly name to identify this account when switching profiles.
+            </div>
+          </div>
+        </div>
 
         <div class="cbi-value">
           <label class="cbi-value-title" for="field-protocol">Protocol</label>
@@ -68,23 +100,24 @@
         <div class="cbi-value">
           <label class="cbi-value-title" for="field-port">Server Port</label>
           <div class="cbi-value-field">
-            <input id="field-port" name="port" type="number" min="1" max="65535" step="1">
+            <input id="field-port" name="port" type="number" min="1" max="65535" step="1" value="443">
           </div>
         </div>
 
         <div class="cbi-value">
           <label class="cbi-value-title" for="field-path">WebSocket Path</label>
           <div class="cbi-value-field">
-            <input id="field-path" name="path" type="text" placeholder="/api01">
+            <input id="field-path" name="path" type="text" placeholder="/api01" value="/api01">
           </div>
         </div>
-      </div>
 
-      <div class="cbi-page-actions">
-        <button id="profile-reset" type="button" class="cbi-button">Reset</button>
-        <button id="profile-save" type="submit" class="cbi-button cbi-button-apply">Save</button>
-      </div>
-    </form>
+        <div class="cbi-page-actions">
+          <button id="profile-cancel" type="button" class="cbi-button hidden">Cancel Edit</button>
+          <button id="profile-reset" type="button" class="cbi-button">Reset</button>
+          <button id="profile-save" type="submit" class="cbi-button cbi-button-apply">Save Profile</button>
+        </div>
+      </form>
+    </div>
 
     <section id="xray-section" class="cbi-section" aria-labelledby="xray-section-heading">
       <h3 id="xray-section-heading">Xray-core Version</h3>

@@ -1,4 +1,5 @@
 config cfscanner 'main'
+	option active_profile ''
 	option protocol 'vmess'
 	option uuid ''
 	option host ''
