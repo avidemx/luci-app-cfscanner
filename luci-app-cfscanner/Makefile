@@ -11,3 +11,5 @@ PKG_RELEASE:=2
 LUCI_PKGARCH:=$(ARCH_PACKAGES)
 
 include $(TOPDIR)/feeds/luci/luci.mk
+
+# call BuildPackage - OpenWrt buildroot signature
