@@ -31,9 +31,10 @@ start_service() {
 	config_get enabled main enabled 1
 	[ "$enabled" = "1" ] || {
 		logger -t cfscanner "Scanner is disabled in UCI configuration"
-		return 0
+		return 1
 	}
 
+	config_get protocol main protocol vmess
 	config_get uuid main uuid
 	config_get host main host
 	config_get port main port 443
@@ -51,20 +52,33 @@ start_service() {
 	config_get fronting main fronting 0
 	config_get fronting_timeout main fronting_timeout 1
 
-	case "$uuid" in
-		*[!0-9a-fA-F-]*|'') logger -t cfscanner "Invalid or missing VMess UUID"; return 1 ;;
+	case "$protocol" in
+		vmess|vless)
+			printf '%s\n' "$uuid" | grep -Eq '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$' || {
+				logger -t cfscanner "VMess/VLESS requires a valid UUID"
+				return 1
+			}
+			;;
+		trojan)
+			[ -n "$uuid" ] || {
+				logger -t cfscanner "Trojan password is required"
+				return 1
+			}
+			;;
+		*)
+			logger -t cfscanner "Unsupported protocol: $protocol"
+			return 1
+			;;
 	esac
-	[ "${#uuid}" -eq 36 ] || {
-		logger -t cfscanner "VMess UUID must be 36 characters"
-		return 1
-	}
+
 	case "$host" in
-		*[!A-Za-z0-9.-]*|'') logger -t cfscanner "Invalid or missing VMess host"; return 1 ;;
+		*[!A-Za-z0-9.-]*|'') logger -t cfscanner "Invalid or missing WebSocket Host"; return 1 ;;
 	esac
 	case "$host" in
 		*.*) ;;
-		*) logger -t cfscanner "VMess host must be a DNS name"; return 1 ;;
+		*) logger -t cfscanner "WebSocket Host must be a DNS name"; return 1 ;;
 	esac
+
 	is_uint "$port" && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || {
 		logger -t cfscanner "Port must be between 1 and 65535"
 		return 1
@@ -95,7 +109,12 @@ start_service() {
 	umask 077
 	. /usr/share/libubox/jshn.sh
 	json_init
-	json_add_string id "$uuid"
+	json_add_string protocol "$protocol"
+	if [ "$protocol" = "trojan" ]; then
+		json_add_string password "$uuid"
+	else
+		json_add_string id "$uuid"
+	fi
 	json_add_string host "$host"
 	json_add_string port "$port"
 	json_add_string path "$path"

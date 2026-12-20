@@ -35,6 +35,8 @@ var callStop = rpc.declare({
 });
 
 return view.extend({
+	busy: false,
+
 	load: function() {
 		return Promise.all([ callStatus(), callResults(), callLogs() ]);
 	},
@@ -43,6 +45,7 @@ return view.extend({
 		var status = data[0] || {};
 		var results = data[1] || {};
 		var logs = data[2] || {};
+		var toggle = document.getElementById('cfscanner-toggle');
 
 		dom.content(document.getElementById('cfscanner-state'),
 			status.running ? _('Running') : _('Stopped'));
@@ -54,6 +57,14 @@ return view.extend({
 			results.content || _('No completed scan result yet.'));
 		dom.content(document.getElementById('cfscanner-logs'),
 			logs.content || _('No log output yet.'));
+
+		if (toggle) {
+			dom.content(toggle, status.running ? _('Stop Scan') : _('Start Scan'));
+			toggle.className = status.running ?
+				'cbi-button cbi-button-negative' :
+				'cbi-button cbi-button-positive';
+			toggle.disabled = this.busy;
+		}
 	},
 
 	refresh: function() {
@@ -61,22 +72,34 @@ return view.extend({
 			.then(this.updatePanels.bind(this));
 	},
 
-	handleStart: function() {
-		return callStart().then(function(reply) {
-			ui.addNotification(null, E('p', {}, reply.message || _('Start request sent')));
-			return this.refresh();
-		}.bind(this)).catch(function(err) {
-			ui.addNotification(null, E('p', {}, _('Unable to start CFScanner: ') + err));
-		});
-	},
+	handleToggle: function() {
+		if (this.busy)
+			return Promise.resolve();
 
-	handleStop: function() {
-		return callStop().then(function(reply) {
-			ui.addNotification(null, E('p', {}, reply.message || _('Stop request sent')));
-			return this.refresh();
+		this.busy = true;
+
+		var toggle = document.getElementById('cfscanner-toggle');
+		if (toggle)
+			toggle.disabled = true;
+
+		return callStatus().then(function(status) {
+			var action = status && status.running ? callStop : callStart;
+
+			return action().then(function(reply) {
+				if (!reply || !reply.ok)
+					throw new Error(reply && reply.message ?
+						reply.message : _('The service request was rejected'));
+
+				ui.addNotification(null, E('p', {},
+					reply.message || _('Scanner state changed')));
+			});
 		}.bind(this)).catch(function(err) {
-			ui.addNotification(null, E('p', {}, _('Unable to stop CFScanner: ') + err));
-		});
+			ui.addNotification(null, E('p', {},
+				_('Unable to change scanner state: ') + err));
+		}).then(function() {
+			this.busy = false;
+			return this.refresh();
+		}.bind(this));
 	},
 
 	render: function(data) {
@@ -85,11 +108,16 @@ return view.extend({
 		var logs = data[2] || {};
 
 		return E('div', { 'class': 'cbi-map' }, [
-			E('h2', {}, _('Cloudflare Scanner')),
-			E('p', { 'class': 'alert-message notice' },
-				_('Scan Cloudflare edge IPs through your configured VMess/WebSocket/TLS endpoint. Configure the endpoint before starting.')),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Scan Control')),
+				E('div', { 'class': 'cbi-page-actions' }, [
+					E('a', {
+						'class': 'cbi-button',
+						'href': L.url('admin/network/cfscanner/settings')
+					}, _('Settings'))
+				]),
+				E('h2', {}, _('Cloudflare Scanner')),
+				E('p', { 'class': 'alert-message notice' },
+					_('Scan Cloudflare edge IPs through a VMess, Trojan or VLESS WebSocket/TLS endpoint. Configure the connection before starting.')),
 				E('div', { 'class': 'table' }, [
 					E('div', { 'class': 'tr' }, [
 						E('div', { 'class': 'td left' }, _('Status')),
@@ -110,15 +138,13 @@ return view.extend({
 				]),
 				E('div', { 'class': 'cbi-page-actions' }, [
 					E('button', {
-						'class': 'cbi-button cbi-button-positive',
-						'click': ui.createHandlerFn(this, 'handleStart')
-					}, _('Start Scan')),
-					' ',
-					E('button', {
-						'class': 'cbi-button cbi-button-negative',
-						'click': ui.createHandlerFn(this, 'handleStop')
-					}, _('Stop Scan')),
-					' ',
+						'id': 'cfscanner-toggle',
+						'class': status.running ?
+							'cbi-button cbi-button-negative' :
+							'cbi-button cbi-button-positive',
+						'disabled': this.busy,
+						'click': ui.createHandlerFn(this, 'handleToggle')
+					}, status.running ? _('Stop Scan') : _('Start Scan')),
 					E('button', {
 						'class': 'cbi-button',
 						'click': ui.createHandlerFn(this, 'refresh')
@@ -138,9 +164,7 @@ return view.extend({
 					'id': 'cfscanner-logs',
 					'style': 'max-height: 24rem; overflow: auto; white-space: pre-wrap;'
 				}, logs.content || _('No log output yet.'))
-			]),
-			E('p', {}, E('a', { 'href': L.url('admin/network/cfscanner/settings') },
-				_('Open CFScanner Settings')))
+			])
 		]);
 	}
 });

@@ -18,6 +18,7 @@ type ConfigStruct struct {
 	LocalPort       int
 	AddressPort     string
 	UserId          string
+	Protocol        string
 	WsHeaderHost    string
 	WsHeaderPath    string
 	Sni             string
@@ -36,12 +37,10 @@ type Download struct {
 	MinDlSpeed   float64 // kilobytes per second
 	MaxDlTime    float64 // seconds
 	MaxDlLatency float64 // seconds
-
 }
 
 type Upload struct {
 	MinUlSpeed   float64 // kilobytes per second
 	MaxUlTime    float64 // seconds
 	MaxUlLatency float64 // seconds
-
 }

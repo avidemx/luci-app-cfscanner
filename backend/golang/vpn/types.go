@@ -7,6 +7,7 @@ import (
 type ScanWorker struct {
 	Instance *core.Instance
 }
+
 type Log struct {
 	Loglevel string `json:"loglevel"`
 }
@@ -31,10 +32,26 @@ type User struct {
 	ID string `json:"id"`
 }
 
+type VLESSUser struct {
+	ID         string `json:"id"`
+	Encryption string `json:"encryption"`
+}
+
 type VNext struct {
-	Address string `json:"address"`
-	Port    int    `json:"port"`
-	Users   []User `json:"users"`
+	Address string      `json:"address"`
+	Port    int         `json:"port"`
+	Users   interface{} `json:"users"`
+}
+
+type TrojanServer struct {
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Password string `json:"password"`
+}
+
+type OutboundSettings struct {
+	VNext   []VNext        `json:"vnext,omitempty"`
+	Servers []TrojanServer `json:"servers,omitempty"`
 }
 
 type WSSettings struct {
@@ -57,11 +74,9 @@ type StreamSettings struct {
 }
 
 type Outbound struct {
-	Protocol string `json:"protocol"`
-	Settings struct {
-		VNext []VNext `json:"vnext"`
-	} `json:"settings"`
-	StreamSettings StreamSettings `json:"streamSettings"`
+	Protocol       string           `json:"protocol"`
+	Settings       OutboundSettings `json:"settings"`
+	StreamSettings StreamSettings   `json:"streamSettings"`
 }
 
 type XRay struct {

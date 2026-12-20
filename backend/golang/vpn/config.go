@@ -45,55 +45,73 @@ func createInbound() []Inbound {
 			DestOverride []string `json:"destOverride"`
 		}{true, []string{"http", "tls"}},
 	}
-	configSlice := []Inbound{config}
-	return configSlice
+	return []Inbound{config}
 }
 
 func createOutbound(C *configuration.Configuration, IP string) []Outbound {
-	vnextIP, _ := strconv.Atoi(C.Config.AddressPort)
+	serverPort, _ := strconv.Atoi(C.Config.AddressPort)
 	streamUUID := uuid.New()
 
-	substrings := strings.SplitN(C.Config.WsHeaderHost, ".", 2)
-	hostname := substrings[1]
+	hostParts := strings.SplitN(C.Config.WsHeaderHost, ".", 2)
+	serverName := C.Config.WsHeaderHost
+	if len(hostParts) == 2 && hostParts[1] != "" {
+		serverName = fmt.Sprintf("%s.%s", streamUUID.String(), hostParts[1])
+	}
 
-	serverName := fmt.Sprintf("%s.%s", streamUUID.String(), hostname)
-
-	config := Outbound{
-		Protocol: "vmess",
-		Settings: struct {
-			VNext []VNext `json:"vnext"`
-		}{
-			VNext: []VNext{
-				{
-					Address: IP,
-					Port:    vnextIP,
-					Users: []User{
-						{
-							ID: C.Config.UserId,
-						},
-					},
-				},
+	streamSettings := StreamSettings{
+		Network:  "ws",
+		Security: "tls",
+		WSSettings: WSSettings{
+			Headers: struct {
+				Host string `json:"Host"`
+			}{
+				Host: C.Config.WsHeaderHost,
 			},
+			Path: C.Config.WsHeaderPath,
 		},
-		StreamSettings: StreamSettings{
-			Network:  "ws",
-			Security: "tls",
-			WSSettings: WSSettings{
-				Headers: struct {
-					Host string `json:"Host"`
-				}{
-					Host: C.Config.WsHeaderHost,
-				},
-				Path: C.Config.WsHeaderPath,
-			},
-			TLSSettings: TLSSettings{
-				ServerName:    serverName,
-				AllowInsecure: false,
-			},
+		TLSSettings: TLSSettings{
+			ServerName:    serverName,
+			AllowInsecure: false,
 		},
 	}
-	configSlice := []Outbound{config}
-	return configSlice
+
+	protocol := strings.ToLower(C.Config.Protocol)
+	var settings OutboundSettings
+
+	switch protocol {
+	case "trojan":
+		settings.Servers = []TrojanServer{{
+			Address:  IP,
+			Port:     serverPort,
+			Password: C.Config.UserId,
+		}}
+	case "vless":
+		settings.VNext = []VNext{{
+			Address: IP,
+			Port:    serverPort,
+			Users: []VLESSUser{{
+				ID:         C.Config.UserId,
+				Encryption: "none",
+			}},
+		}}
+	default:
+		settings.VNext = []VNext{{
+			Address: IP,
+			Port:    serverPort,
+			Users: []User{{
+				ID: C.Config.UserId,
+			}},
+		}}
+		protocol = "vmess"
+	}
+
+	config := Outbound{
+		Protocol:       protocol,
+		Settings:       settings,
+		StreamSettings: streamSettings,
+	}
+
+	return []Outbound{config}
 }
 
 // XRayConfig create VPN configuration

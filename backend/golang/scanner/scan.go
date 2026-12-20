@@ -134,7 +134,7 @@ func uploader(ip string, Upload *config.Upload, proxies map[string]string, resul
 	var err error
 	nBytes := Upload.MinUlSpeed * 1000 * Upload.MaxUlTime
 	metrics.uploadSpeed, metrics.uploadLatency, err = speedtest.UploadSpeedTest(int(nBytes), proxies,
-		time.Duration(Upload.MaxUlLatency*float64(time.Second)))
+		time.Duration((Upload.MaxUlTime+Upload.MaxUlLatency)*float64(time.Second)))
 
 	if err != nil {
 		ld := logger.ScannerManage{
@@ -181,7 +181,7 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 	var err error
 
 	metrics.downloadSpeed, metrics.downloadLatency, err = speedtest.DownloadSpeedTest(int(nBytes), proxies,
-		time.Duration(Download.MaxDlLatency*float64(time.Second)))
+		time.Duration((Download.MaxDlTime+Download.MaxDlLatency)*float64(time.Second)))
 
 	if err != nil {
 		ld := logger.ScannerManage{

@@ -31,7 +31,8 @@ var (
 func (C Configuration) PrintInformation() {
 	fmt.Printf(`-------------------------------------
 Configuration :
-User ID : %v%v%v
+Protocol : %v%v%v
+UUID / Password : %v%v%v
 WS Header Host: %v%v%v
 WS Header Path : %v%v%v
 Address Port : %v%v%v
@@ -52,6 +53,7 @@ Writer : %v%v%v
 Total Threads : %v%v%v
 -------------------------------------
 `,
+		utils.Colors.OKBLUE, C.Config.Protocol, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.UserId, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderHost, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderPath, utils.Colors.ENDC,
@@ -75,43 +77,57 @@ Total Threads : %v%v%v
 }
 
 func (C Configuration) CreateTestConfig(configPath string) Configuration {
-
 	if configPath == "" {
 		log.Fatalf("Configuration file are not loaded please use the --config or -c flag to use the configuration file.")
 	}
 
 	jsonFile, err := os.Open(configPath)
 	if err != nil {
-		log.Printf("%vError occurred during opening the configuration file.\n%v",
+		log.Printf("%vError occurred during opening the configuration file.\\n%v",
 			utils.Colors.WARNING, utils.Colors.ENDC)
 		log.Fatal(err)
 	}
-	defer func(jsonFile *os.File) {
-		err := jsonFile.Close()
-		if err != nil {
-		}
-	}(jsonFile)
+	defer jsonFile.Close()
 
 	var jsonFileContent struct {
-		ID   string `json:"id"`
-		Host string `json:"host"`
-		Port string `json:"port"`
-		Path string `json:"path"`
+		Protocol string `json:"protocol"`
+		ID       string `json:"id"`
+		Password string `json:"password"`
+		Host     string `json:"host"`
+		Port     string `json:"port"`
+		Path     string `json:"path"`
 	}
 	if err := json.NewDecoder(jsonFile).Decode(&jsonFileContent); err != nil {
 		log.Fatalf("invalid scanner configuration: %v", err)
 	}
-	if strings.TrimSpace(jsonFileContent.ID) == "" ||
+
+	protocol := strings.ToLower(strings.TrimSpace(jsonFileContent.Protocol))
+	if protocol == "" {
+		protocol = "vmess"
+	}
+
+	credential := strings.TrimSpace(jsonFileContent.ID)
+	switch protocol {
+	case "vmess", "vless":
+	case "trojan":
+		credential = jsonFileContent.Password
+	default:
+		log.Fatalf("unsupported protocol %q; use vmess, trojan or vless", protocol)
+	}
+
+	if strings.TrimSpace(credential) == "" ||
 		strings.TrimSpace(jsonFileContent.Host) == "" ||
 		!strings.Contains(jsonFileContent.Host, ".") ||
 		strings.TrimSpace(jsonFileContent.Port) == "" ||
 		strings.TrimSpace(jsonFileContent.Path) == "" {
-		log.Fatal("scanner configuration requires non-empty id, host, port and path (host must be a DNS name)")
+		log.Fatal("scanner configuration requires a credential, WebSocket host, port and path (host must be a DNS name)")
 	}
-	C.Config.UserId = jsonFileContent.ID
-	C.Config.WsHeaderHost = jsonFileContent.Host
-	C.Config.AddressPort = jsonFileContent.Port
-	C.Config.WsHeaderPath = "/" + strings.TrimLeft(jsonFileContent.Path, "/")
+
+	C.Config.Protocol = protocol
+	C.Config.UserId = credential
+	C.Config.WsHeaderHost = strings.TrimSpace(jsonFileContent.Host)
+	C.Config.AddressPort = strings.TrimSpace(jsonFileContent.Port)
+	C.Config.WsHeaderPath = "/" + strings.TrimLeft(strings.TrimSpace(jsonFileContent.Path), "/")
 	C.PrintInformation()
 	return C
 }
@@ -122,15 +138,9 @@ func CreateInterimResultsFile(interimResultsPath string, nTries int, writer stri
 		return fmt.Errorf("failed to create interim results file: %w", err)
 	}
 
-	defer func(emptyFile *os.File) {
-		err := emptyFile.Close()
-		if err != nil {
-
-		}
-	}(emptyFile)
+	defer emptyFile.Close()
 
 	if strings.ToLower(writer) == "csv" {
-
 		titles := []string{
 			"ip",
 			"avg_download_speed", "avg_upload_speed",
@@ -141,19 +151,15 @@ func CreateInterimResultsFile(interimResultsPath string, nTries int, writer stri
 		for i := 1; i <= nTries; i++ {
 			titles = append(titles, fmt.Sprintf("ip_%d", i))
 		}
-
 		for i := 1; i <= nTries; i++ {
 			titles = append(titles, fmt.Sprintf("download_speed_%d", i))
 		}
-
 		for i := 1; i <= nTries; i++ {
 			titles = append(titles, fmt.Sprintf("upload_speed_%d", i))
 		}
-
 		for i := 1; i <= nTries; i++ {
 			titles = append(titles, fmt.Sprintf("download_latency_%d", i))
 		}
-
 		for i := 1; i <= nTries; i++ {
 			titles = append(titles, fmt.Sprintf("upload_latency_%d", i))
 		}
@@ -161,7 +167,6 @@ func CreateInterimResultsFile(interimResultsPath string, nTries int, writer stri
 		if _, err := fmt.Fprintln(emptyFile, strings.Join(titles, ",")); err != nil {
 			return fmt.Errorf("failed to write titles to interim results file: %w", err)
 		}
-
 	}
 	return nil
 }
