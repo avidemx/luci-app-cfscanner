@@ -1,0 +1,54 @@
+export type ScannerProtocol = 'vmess' | 'trojan' | 'vless';
+
+export interface ScannerSettings {
+  enabled: '0' | '1';
+  protocol: ScannerProtocol;
+  uuid: string;
+  host: string;
+  port: string;
+  path: string;
+  subnets: string;
+  threads: string;
+  tries: string;
+  fronting: '0' | '1';
+  fronting_timeout: string;
+  download_speed: string;
+  download_time: string;
+  download_latency: string;
+  upload: '0' | '1';
+  upload_speed: string;
+  upload_time: string;
+  upload_latency: string;
+}
+
+export interface StatusResponse {
+  running: boolean;
+  successful: number;
+  total: number;
+  message: string;
+}
+
+export interface ResultsResponse {
+  content: string;
+  file: string;
+}
+
+export interface LogsResponse {
+  content: string;
+}
+
+export interface ActionResponse {
+  ok: boolean;
+  message: string;
+}
+
+export interface ScanResultRow {
+  ip: string;
+  latencyMs: number;
+  meanDownloadSpeed: number;
+  meanUploadSpeed: number;
+  meanDownloadLatency: number;
+  meanUploadLatency: number;
+  downloadMeanJitter: number;
+  uploadMeanJitter: number;
+}

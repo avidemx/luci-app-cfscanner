@@ -1,5 +1,5 @@
 # Local build products
-luci-app-cfscanner/root/usr/bin/cfscanner
+node_modules/
 dist/
 *.test
 *.out

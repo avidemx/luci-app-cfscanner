@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CFScanner</title>
+  <meta name="description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <meta property="og:title" content="CFScanner">
+  <meta property="og:description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <link rel="stylesheet" href="/luci.css">
+</head>
+<body>
+  <header class="luci-header">
+    <div class="luci-header-inner">
+      <a class="brand" href="/">CFScanner</a>
+      <nav class="nav-links" aria-label="CFScanner navigation">
+        <a href="/" class="active">Dashboard</a>
+        <a href="/settings">Settings</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div id="cfscanner-notifications" class="notifications" aria-live="polite"></div>
+
+    <div class="cbi-map">
+      <div class="cbi-section">
+        <h2>Cloudflare Scanner</h2>
+        <p class="alert-message notice">
+          Scan Cloudflare edge IPs through a VMess, Trojan or VLESS WebSocket/TLS endpoint. Configure the connection before starting.
+          Note: embedded xray-core is unavailable in the Node.js runtime, so probes run directly over HTTPS to <code>speed.cloudflare.com</code>.
+        </p>
+
+        <div class="table">
+          <div class="tr">
+            <div class="td left">Status</div>
+            <div class="td"><strong id="cfscanner-state">Stopped</strong></div>
+          </div>
+          <div class="tr">
+            <div class="td left">Successful IPs</div>
+            <div class="td" id="cfscanner-success">0</div>
+          </div>
+          <div class="tr">
+            <div class="td left">Subnet IP count</div>
+            <div class="td" id="cfscanner-total">0</div>
+          </div>
+        </div>
+
+        <div class="cfscanner-actions">
+          <button id="cfscanner-toggle" type="button" class="cbi-button">Start Scan</button>
+          <a href="/settings" class="cbi-button" style="text-decoration:none;">Settings</a>
+        </div>
+      </div>
+
+      <div class="cbi-section">
+        <h3>Sorted Results (up to 100 IPs)</h3>
+        <pre id="cfscanner-results">No completed scan result yet.</pre>
+      </div>
+
+      <div class="cbi-section">
+        <div class="section-header-row">
+          <h3>Recent Logs</h3>
+          <button id="cfscanner-clear-logs" type="button" class="cbi-button">Clear Logs</button>
+        </div>
+        <pre id="cfscanner-logs">No log output yet.</pre>
+      </div>
+    </div>
+  </main>
+
+  <script src="/index.js"></script>
+</body>
+</html>

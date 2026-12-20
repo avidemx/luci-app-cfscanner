@@ -1,0 +1,4 @@
+{
+  "name": "CFScanner",
+  "description": "Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration."
+}

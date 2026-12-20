@@ -1,0 +1,380 @@
+:root {
+  --bg: #f5f6f7;
+  --surface: #ffffff;
+  --border: #d8dce0;
+  --border-strong: #bfc5cb;
+  --text: #22262a;
+  --muted: #5f6770;
+  --accent: #0069d6;
+  --accent-hover: #0054ad;
+  --notice-bg: #eef5fc;
+  --notice-border: #b8d3f2;
+  --error-bg: #fdeeee;
+  --error-border: #e5b3b3;
+  --error-text: #8c2222;
+  --ok-bg: #edf7ef;
+  --ok-border: #b6d9bc;
+  --ok-text: #1f5e2c;
+  --pre-bg: #fafafa;
+  --header-bg: #1e242a;
+  --header-text: #f3f5f7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+}
+
+header.luci-header {
+  background: var(--header-bg);
+  color: var(--header-text);
+  border-bottom: 1px solid #0f1317;
+}
+
+.luci-header-inner {
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 0 20px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.brand {
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.01em;
+  color: var(--header-text);
+  text-decoration: none;
+}
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav-links a {
+  color: #c8cfd6;
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+.nav-links a:hover {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nav-links a.active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.14);
+  font-weight: 500;
+}
+
+main.main-content {
+  max-width: 1080px;
+  margin: 20px auto 40px;
+  padding: 0 20px;
+}
+
+.notifications {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.alert-message {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--surface);
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+
+.alert-message p {
+  margin: 0;
+}
+
+.alert-message.notice {
+  background: var(--notice-bg);
+  border-color: var(--notice-border);
+  color: #1d446e;
+}
+
+.alert-message.error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.alert-message.success {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-text);
+}
+
+.cbi-map > h2,
+.cbi-section > h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.cbi-map-descr {
+  color: var(--muted);
+  margin: 0 0 16px;
+  font-size: 13px;
+}
+
+.cbi-section {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+}
+
+.cbi-section h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 14px;
+}
+
+.tr {
+  display: table-row;
+}
+
+.td {
+  display: table-cell;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.tr:first-child .td {
+  border-top: none;
+}
+
+.td.left {
+  width: 220px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.cfscanner-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  gap: 8px;
+}
+
+.section-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 10px;
+}
+
+.section-header-row h3 {
+  margin: 0;
+}
+
+.cbi-button {
+  display: inline-block;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--text);
+  background: #f0f2f4;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  cursor: pointer;
+  float: none;
+  position: static;
+  margin: 0;
+}
+
+.cbi-button:hover:not(:disabled) {
+  background: #e4e7eb;
+}
+
+.cbi-button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.cbi-button-apply {
+  color: #ffffff;
+  background: var(--accent);
+  border-color: #005bb8;
+}
+
+.cbi-button-apply:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+pre {
+  margin: 0;
+  padding: 12px;
+  background: var(--pre-bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* LuCI Tabs */
+.cbi-tabmenu {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+}
+
+.cbi-tabmenu li {
+  margin: 0;
+}
+
+.cbi-tabmenu button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom: none;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 3px 3px 0 0;
+  margin-bottom: -1px;
+}
+
+.cbi-tabmenu button:hover {
+  color: var(--text);
+}
+
+.cbi-tabmenu button.active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  border-color: var(--border);
+  border-bottom-color: var(--surface);
+}
+
+.cbi-tabcontainer {
+  display: none;
+}
+
+.cbi-tabcontainer.active {
+  display: block;
+}
+
+.cbi-tab-descr {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 14px;
+}
+
+.cbi-value {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 8px 16px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid #eef0f2;
+}
+
+.cbi-value:first-of-type {
+  border-top: none;
+}
+
+.cbi-value.hidden {
+  display: none;
+}
+
+.cbi-value-title {
+  font-weight: 500;
+  font-size: 13px;
+  padding-top: 6px;
+  text-align: right;
+  color: var(--text);
+}
+
+.cbi-value-field input[type="text"],
+.cbi-value-field input[type="password"],
+.cbi-value-field input[type="number"],
+.cbi-value-field select {
+  width: 100%;
+  max-width: 380px;
+  padding: 6px 8px;
+  font-size: 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: #ffffff;
+  color: var(--text);
+}
+
+.cbi-value-field input[type="checkbox"] {
+  margin-top: 8px;
+  width: 16px;
+  height: 16px;
+}
+
+.cbi-value-description {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 480px;
+}
+
+.cbi-page-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@media (max-width: 680px) {
+  .cbi-value {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .cbi-value-title {
+    text-align: left;
+    padding-top: 0;
+  }
+
+  .td.left {
+    width: 140px;
+  }
+}
