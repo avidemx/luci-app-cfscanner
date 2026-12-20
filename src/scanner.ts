@@ -5,6 +5,9 @@ import { iterateIps, mean, meanJitter, parseSubnetEntry, parseSubnetLines } from
 import {
   applyProfileToSettings,
   deleteProfile as removeProfileFromState,
+  normalizeNetwork,
+  normalizePath,
+  normalizeSecurity,
   selectProfile as selectProfileInState,
   upsertProfile,
   type ProfileInput,
@@ -18,7 +21,9 @@ import type {
   LogsResponse,
   ProfileListResponse,
   ResultsResponse,
+  ScannerNetwork,
   ScannerProtocol,
+  ScannerSecurity,
   ScannerSettings,
   ScanResultRow,
   StatusResponse,
@@ -114,8 +119,11 @@ export class CFScannerService {
       enabled: '1',
       active_profile_id: '',
       protocol: 'vmess',
+      network: 'ws',
+      security: 'tls',
       uuid: '',
       host: '',
+      sni: '',
       port: '443',
       path: '/api01',
       threads: '4',
@@ -147,10 +155,17 @@ export class CFScannerService {
       if (!fs.existsSync(PROFILE_STATE_FILE)) return;
       const raw = JSON.parse(fs.readFileSync(PROFILE_STATE_FILE, 'utf-8')) as Partial<ProfileState>;
       if (!raw || !Array.isArray(raw.profiles)) return;
-      const profiles = raw.profiles.filter(
-        (p): p is AccountProfile =>
-          Boolean(p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.host === 'string')
-      );
+      const profiles = raw.profiles
+        .filter(
+          (p): p is AccountProfile =>
+            Boolean(p && typeof p.id === 'string' && typeof p.name === 'string' && typeof p.host === 'string')
+        )
+        .map((p) => ({
+          ...p,
+          network: normalizeNetwork(p.network),
+          security: normalizeSecurity(p.security),
+          sni: typeof p.sni === 'string' ? p.sni : '',
+        }));
       const activeId = typeof raw.activeProfileId === 'string' ? raw.activeProfileId : '';
       const active = profiles.find((p) => p.id === activeId) ?? null;
       this.profileState = {
@@ -345,8 +360,11 @@ export class CFScannerService {
           ? input.active_profile_id.trim()
           : this.settings.active_profile_id,
       protocol: this.normalizeProtocol(input.protocol ?? this.settings.protocol),
+      network: normalizeNetwork(input.network ?? this.settings.network),
+      security: normalizeSecurity(input.security ?? this.settings.security),
       uuid: typeof input.uuid === 'string' ? input.uuid.trim() : this.settings.uuid,
       host: typeof input.host === 'string' ? input.host.trim() : this.settings.host,
+      sni: typeof input.sni === 'string' ? input.sni.trim() : this.settings.sni,
       port: typeof input.port === 'string' ? input.port.trim() : String(input.port ?? this.settings.port),
       path: typeof input.path === 'string' ? input.path.trim() : this.settings.path,
       subnets: typeof input.subnets === 'string' ? input.subnets.trim() : this.settings.subnets,
@@ -399,8 +417,9 @@ export class CFScannerService {
           : String(input.upload_latency ?? this.settings.upload_latency),
     };
 
-    if (next.path && !next.path.startsWith('/')) {
-      next.path = '/' + next.path;
+    next.path = normalizePath(next.path, next.network);
+    if (!next.host && next.sni) {
+      next.host = next.sni;
     }
 
     // Sync effective subnets field from the active source selection
@@ -479,12 +498,19 @@ export class CFScannerService {
       return `Unsupported protocol: ${cfg.protocol}`;
     }
 
-    if (!cfg.host || !DNS_HOST_REGEX.test(cfg.host) || !cfg.host.includes('.')) {
-      return 'WebSocket Host must be a DNS name';
+    const net: ScannerNetwork = normalizeNetwork(cfg.network);
+    const sec: ScannerSecurity = normalizeSecurity(cfg.security);
+
+    if (cfg.sni && (!DNS_HOST_REGEX.test(cfg.sni) || !cfg.sni.includes('.'))) {
+      return 'TLS SNI must be a valid DNS name';
     }
 
-    if (!cfg.path) {
-      return 'WebSocket Path is required';
+    if (!cfg.host || !DNS_HOST_REGEX.test(cfg.host) || !cfg.host.includes('.')) {
+      return 'Host / Address must be a valid DNS name';
+    }
+
+    if ((net === 'ws' || net === 'httpupgrade') && !cfg.path) {
+      return 'Path is required for WebSocket / HTTPUpgrade';
     }
 
     return this.validateCommonFields(cfg);
@@ -603,9 +629,12 @@ export class CFScannerService {
     this.appendLog('-------------------------------------');
     this.appendLog('Configuration :');
     this.appendLog(`Protocol : ${cfg.protocol}`);
+    this.appendLog(`Transport : ${cfg.network}`);
+    this.appendLog(`TLS Security : ${cfg.security}`);
     this.appendLog(`UUID / Password : ${cfg.uuid ? 'configured' : 'not configured'}`);
-    this.appendLog(`WS Header Host: ${cfg.host}`);
-    this.appendLog(`WS Header Path : ${cfg.path}`);
+    this.appendLog(`Host / Address : ${cfg.host}`);
+    this.appendLog(`TLS SNI : ${cfg.sni || cfg.host}`);
+    this.appendLog(`Path / Service : ${cfg.path || '-'}`);
     this.appendLog(`Address Port : ${cfg.port}`);
     this.appendLog(`Subnet Source : ${cfg.subnet_source_mode} (${subnetData.lines.length} entries)`);
     this.appendLog(`Upload Test : ${cfg.upload === '1'}`);

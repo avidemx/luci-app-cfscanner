@@ -121,10 +121,13 @@ return view.extend({
 				id: sec['.name'],
 				name: sec.name || sec['.name'],
 				protocol: sec.protocol || 'vmess',
+				network: sec.network || 'ws',
+				security: sec.security || 'tls',
 				uuid: sec.uuid || '',
 				host: sec.host || '',
+				sni: sec.sni || '',
 				port: sec.port || '443',
-				path: sec.path || '/api01'
+				path: typeof sec.path === 'string' ? sec.path : '/api01'
 			};
 		});
 	},
@@ -153,8 +156,10 @@ return view.extend({
 			var attrs = { 'value': prof.id };
 			if (prof.id === activeId)
 				attrs.selected = 'selected';
+			var net = String(prof.network || 'ws').toUpperCase();
+			var sec = prof.security === 'none' ? '' : '+TLS';
 			selectEl.appendChild(E('option', attrs,
-				prof.name + ' (' + prof.protocol.toUpperCase() + ' - ' + prof.host + ')'));
+				prof.name + ' (' + prof.protocol.toUpperCase() + ' ' + net + sec + ' - ' + prof.host + ')'));
 		});
 		selectEl.value = activeId || '';
 		var shouldDisable = Boolean(this.profileBusy || locked);
@@ -179,10 +184,13 @@ return view.extend({
 
 		uci.set('cfscanner', 'main', 'active_profile', target.id);
 		uci.set('cfscanner', 'main', 'protocol', target.protocol);
+		uci.set('cfscanner', 'main', 'network', target.network || 'ws');
+		uci.set('cfscanner', 'main', 'security', target.security || 'tls');
 		uci.set('cfscanner', 'main', 'uuid', target.uuid);
 		uci.set('cfscanner', 'main', 'host', target.host);
+		uci.set('cfscanner', 'main', 'sni', target.sni || '');
 		uci.set('cfscanner', 'main', 'port', target.port);
-		uci.set('cfscanner', 'main', 'path', target.path);
+		uci.set('cfscanner', 'main', 'path', target.path || '');
 
 		Promise.resolve(uci.save()).then(function() {
 			return callUciCommit('cfscanner');

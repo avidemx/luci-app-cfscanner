@@ -22,6 +22,152 @@
     container.appendChild(el);
   }
 
+  function isIpLiteral(value) {
+    return /^(\d{1,3}\.){3}\d{1,3}$|:/.test(String(value || '').trim());
+  }
+
+  function decodeBase64Utf8(encoded) {
+    var cleaned = String(encoded || '').trim().replace(/-/g, '+').replace(/_/g, '/').replace(/\s+/g, '');
+    while (cleaned.length % 4 !== 0) cleaned += '=';
+    var binary = atob(cleaned);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function normalizeLinkPath(network, rawPath) {
+    var trimmed = String(rawPath || '').trim();
+    if (network === 'grpc') return trimmed.replace(/^\/+/, '');
+    if (!trimmed) return '/';
+    return trimmed.charAt(0) === '/' ? trimmed : '/' + trimmed;
+  }
+
+  function normalizeLinkNetwork(raw, fallback) {
+    var val = String(raw || '').trim().toLowerCase();
+    if (!val) return { ok: true, value: fallback };
+    if (val === 'ws' || val === 'websocket') return { ok: true, value: 'ws' };
+    if (val === 'grpc') return { ok: true, value: 'grpc' };
+    if (val === 'httpupgrade') return { ok: true, value: 'httpupgrade' };
+    return { ok: false, message: 'Unsupported transport "' + val + '". Supported: ws, grpc, httpupgrade.' };
+  }
+
+  function normalizeLinkSecurity(raw, fallback) {
+    var val = String(raw || '').trim().toLowerCase();
+    if (!val) return { ok: true, value: fallback };
+    if (val === 'tls') return { ok: true, value: 'tls' };
+    if (val === 'none') return { ok: true, value: 'none' };
+    return { ok: false, message: 'Unsupported security "' + val + '". Supported: tls, none.' };
+  }
+
+  function parseProtocolLink(rawInput) {
+    var raw = String(rawInput || '').trim();
+    if (!raw) {
+      return { ok: false, message: 'Paste a vmess://, vless://, or trojan:// link first.' };
+    }
+    var lower = raw.toLowerCase();
+    if (lower.indexOf('vmess://') === 0) {
+      var payload = raw.slice('vmess://'.length).trim();
+      if (!payload) return { ok: false, message: 'VMess link is empty.' };
+      var obj;
+      try {
+        obj = JSON.parse(decodeBase64Utf8(payload));
+      } catch (_e) {
+        return { ok: false, message: 'Invalid VMess base64 JSON payload.' };
+      }
+      if (!obj || typeof obj !== 'object') {
+        return { ok: false, message: 'Invalid VMess link configuration.' };
+      }
+      var vNet = normalizeLinkNetwork(obj.net, 'ws');
+      if (!vNet.ok) return vNet;
+      var vSec = normalizeLinkSecurity(obj.tls, 'none');
+      if (!vSec.ok) return vSec;
+
+      var add = String(obj.add || '').trim();
+      var rawHost = String(obj.host || '').trim();
+      var rawSni = String(obj.sni || '').trim();
+      var uuid = String(obj.id || '').trim();
+      var port = String(obj.port || '').trim() || (vSec.value === 'tls' ? '443' : '80');
+      var host = rawHost || rawSni || add;
+      var sni = rawSni;
+      if (!sni && vSec.value === 'tls' && add && !isIpLiteral(add) && add !== host) {
+        sni = add;
+      }
+      var path = normalizeLinkPath(vNet.value, obj.path || '');
+      var name = String(obj.ps || '').trim() || ('VMESS ' + (host || add) + ':' + port);
+      return {
+        ok: true,
+        data: {
+          name: name.slice(0, 64),
+          protocol: 'vmess',
+          network: vNet.value,
+          security: vSec.value,
+          uuid: uuid,
+          host: host,
+          sni: sni,
+          port: port,
+          path: path
+        }
+      };
+    }
+
+    if (lower.indexOf('vless://') === 0 || lower.indexOf('trojan://') === 0) {
+      var protocol = lower.indexOf('trojan://') === 0 ? 'trojan' : 'vless';
+      var parsedUrl;
+      try {
+        parsedUrl = new URL(raw);
+      } catch (_e) {
+        return { ok: false, message: 'Invalid ' + protocol.toUpperCase() + ' share link URL.' };
+      }
+      var uUuid = decodeURIComponent(parsedUrl.username || '').trim();
+      var uAddr = parsedUrl.hostname.replace(/^\[|\]$/g, '').trim();
+      var defSec = protocol === 'trojan' ? 'tls' : 'none';
+      var uSec = normalizeLinkSecurity(parsedUrl.searchParams.get('security'), defSec);
+      if (!uSec.ok) return uSec;
+      var uNet = normalizeLinkNetwork(parsedUrl.searchParams.get('type') || parsedUrl.searchParams.get('net'), 'ws');
+      if (!uNet.ok) return uNet;
+
+      var uPort = parsedUrl.port.trim() || (uSec.value === 'tls' ? '443' : '80');
+      var qHost = (parsedUrl.searchParams.get('host') || '').trim();
+      var qSni = (parsedUrl.searchParams.get('sni') || parsedUrl.searchParams.get('peer') || '').trim();
+      var uHost = qHost || qSni || uAddr;
+      var uSni = qSni;
+      if (!uSni && uSec.value === 'tls' && uAddr && !isIpLiteral(uAddr) && uAddr !== uHost) {
+        uSni = uAddr;
+      }
+      var rawPathParam = uNet.value === 'grpc'
+        ? (parsedUrl.searchParams.get('serviceName') || parsedUrl.searchParams.get('path') || '')
+        : (parsedUrl.searchParams.get('path') || '');
+      var uPath = normalizeLinkPath(uNet.value, rawPathParam);
+      var remark = '';
+      if (parsedUrl.hash && parsedUrl.hash.length > 1) {
+        try {
+          remark = decodeURIComponent(parsedUrl.hash.slice(1)).trim();
+        } catch (_e) {
+          remark = parsedUrl.hash.slice(1).trim();
+        }
+      }
+      var uName = remark || (protocol.toUpperCase() + ' ' + (uHost || uAddr) + ':' + uPort);
+      return {
+        ok: true,
+        data: {
+          name: uName.slice(0, 64),
+          protocol: protocol,
+          network: uNet.value,
+          security: uSec.value,
+          uuid: uUuid,
+          host: uHost,
+          sni: uSni,
+          port: uPort,
+          path: uPath
+        }
+      };
+    }
+
+    return { ok: false, message: 'Unsupported link scheme. Use a vmess://, vless://, or trojan:// link.' };
+  }
+
   function populateForm(profile) {
     var isEdit = Boolean(profile && profile.id);
     state.editingProfileId = isEdit ? profile.id : '';
@@ -29,10 +175,13 @@
     document.getElementById('field-profile-id').value = state.editingProfileId;
     document.getElementById('field-profile-name').value = profile ? (profile.name || '') : '';
     document.getElementById('field-protocol').value = (profile && profile.protocol) || 'vmess';
+    document.getElementById('field-network').value = (profile && profile.network) || 'ws';
+    document.getElementById('field-security').value = (profile && profile.security) || 'tls';
     document.getElementById('field-uuid').value = (profile && profile.uuid) || '';
     document.getElementById('field-host').value = (profile && profile.host) || '';
+    document.getElementById('field-sni').value = (profile && profile.sni) || '';
     document.getElementById('field-port').value = (profile && profile.port) || '443';
-    document.getElementById('field-path').value = (profile && profile.path) || '/api01';
+    document.getElementById('field-path').value = (profile && typeof profile.path === 'string') ? profile.path : '/api01';
 
     var heading = document.getElementById('profile-form-heading');
     if (heading) {
@@ -51,12 +200,17 @@
   }
 
   function startNewProfile() {
+    var linkEl = document.getElementById('field-profile-link');
+    if (linkEl) linkEl.value = '';
     populateForm({
       id: '',
       name: '',
       protocol: 'vmess',
+      network: 'ws',
+      security: 'tls',
       uuid: '',
       host: '',
+      sni: '',
       port: '443',
       path: '/api01'
     });
@@ -69,8 +223,11 @@
       id: document.getElementById('field-profile-id').value.trim(),
       name: document.getElementById('field-profile-name').value.trim(),
       protocol: document.getElementById('field-protocol').value,
+      network: document.getElementById('field-network').value,
+      security: document.getElementById('field-security').value,
       uuid: document.getElementById('field-uuid').value.trim(),
       host: document.getElementById('field-host').value.trim(),
+      sni: document.getElementById('field-sni').value.trim(),
       port: document.getElementById('field-port').value.trim(),
       path: document.getElementById('field-path').value.trim()
     };
@@ -102,7 +259,9 @@
     state.profiles.forEach(function (prof) {
       var opt = document.createElement('option');
       opt.value = prof.id;
-      opt.textContent = prof.name + ' (' + prof.protocol.toUpperCase() + ' - ' + prof.host + ')';
+      var net = String(prof.network || 'ws').toUpperCase();
+      var sec = prof.security === 'none' ? '' : '+TLS';
+      opt.textContent = prof.name + ' (' + prof.protocol.toUpperCase() + ' ' + net + sec + ' - ' + prof.host + ')';
       if (prof.id === state.activeProfileId) {
         opt.selected = true;
         activeProfile = prof;
@@ -111,9 +270,14 @@
     });
 
     if (summary) {
-      summary.textContent = activeProfile
-        ? ('Active endpoint: ' + activeProfile.protocol.toUpperCase() + '://' + activeProfile.host + ':' + activeProfile.port + activeProfile.path)
-        : 'Select a profile to apply it to the scanner.';
+      if (activeProfile) {
+        var aNet = String(activeProfile.network || 'ws').toUpperCase();
+        var aSec = activeProfile.security === 'none' ? 'Plain' : 'TLS';
+        var aSni = activeProfile.sni && activeProfile.sni !== activeProfile.host ? (' (SNI: ' + activeProfile.sni + ')') : '';
+        summary.textContent = 'Active endpoint: ' + activeProfile.protocol.toUpperCase() + ' / ' + aNet + ' ' + aSec + ' -> ' + activeProfile.host + ':' + activeProfile.port + (activeProfile.path || '') + aSni;
+      } else {
+        summary.textContent = 'Select a profile to apply it to the scanner.';
+      }
     }
   }
 
@@ -135,7 +299,7 @@
 
     var header = document.createElement('div');
     header.className = 'tr table-titles';
-    ['Name', 'Protocol', 'Host', 'Port', 'Path', 'Actions'].forEach(function (label) {
+    ['Name', 'Protocol', 'Host / SNI', 'Port', 'Path', 'Actions'].forEach(function (label) {
       var th = document.createElement('div');
       th.className = 'th';
       th.textContent = label;
@@ -163,12 +327,14 @@
 
       var protoCell = document.createElement('div');
       protoCell.className = 'td';
-      protoCell.textContent = String(prof.protocol || 'vmess').toUpperCase();
+      var pNet = String(prof.network || 'ws').toUpperCase();
+      var pSec = prof.security === 'none' ? '' : '+TLS';
+      protoCell.textContent = String(prof.protocol || 'vmess').toUpperCase() + ' · ' + pNet + pSec;
       row.appendChild(protoCell);
 
       var hostCell = document.createElement('div');
       hostCell.className = 'td mono';
-      hostCell.textContent = prof.host;
+      hostCell.textContent = prof.sni && prof.sni !== prof.host ? (prof.host + ' (SNI: ' + prof.sni + ')') : prof.host;
       row.appendChild(hostCell);
 
       var portCell = document.createElement('div');
@@ -178,7 +344,7 @@
 
       var pathCell = document.createElement('div');
       pathCell.className = 'td mono';
-      pathCell.textContent = prof.path;
+      pathCell.textContent = prof.path || '-';
       row.appendChild(pathCell);
 
       var actionsCell = document.createElement('div');
@@ -477,11 +643,37 @@
     });
   }
 
+  function handleImportLink() {
+    var linkEl = document.getElementById('field-profile-link');
+    var raw = linkEl ? linkEl.value : '';
+    var parsed = parseProtocolLink(raw);
+    if (!parsed.ok) {
+      addNotification(parsed.message, 'error');
+      return;
+    }
+    var keepId = state.editingProfileId;
+    populateForm({
+      id: keepId,
+      name: parsed.data.name,
+      protocol: parsed.data.protocol,
+      network: parsed.data.network,
+      security: parsed.data.security,
+      uuid: parsed.data.uuid,
+      host: parsed.data.host,
+      sni: parsed.data.sni,
+      port: parsed.data.port,
+      path: parsed.data.path
+    });
+    if (linkEl) linkEl.value = '';
+    addNotification('Link imported into form. Review settings and click Save Profile.', 'success');
+  }
+
   function init() {
     document.getElementById('profile-form').addEventListener('submit', handleSave);
     document.getElementById('profile-reset').addEventListener('click', handleReset);
     document.getElementById('profile-cancel').addEventListener('click', startNewProfile);
     document.getElementById('profile-new-btn').addEventListener('click', startNewProfile);
+    document.getElementById('profile-import-btn').addEventListener('click', handleImportLink);
     document.getElementById('active-profile-select').addEventListener('change', function (e) {
       if (e.target.value) {
         selectProfile(e.target.value);

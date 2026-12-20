@@ -81,12 +81,22 @@ func (C Configuration) PrintInformation() {
 	if effectiveDlSizeKB <= 0 {
 		effectiveDlSizeKB = C.Worker.Download.MinDlSpeed
 	}
+	effectiveSNI := C.Config.Sni
+	if effectiveSNI == "" {
+		effectiveSNI = C.Config.WsHeaderHost
+	}
+	if strings.EqualFold(C.Config.Security, "none") {
+		effectiveSNI = "-"
+	}
 	fmt.Printf(`-------------------------------------
 Configuration :
 Protocol : %v%v%v
+Transport : %v%v%v
+TLS Security : %v%v%v
 UUID / Password : %v%v%v
-WS Header Host: %v%v%v
-WS Header Path : %v%v%v
+Host / Address : %v%v%v
+TLS SNI : %v%v%v
+Path / Service : %v%v%v
 Address Port : %v%v%v
 Upload Test : %v%v%v
 Fronting Request Test : %v%v%v
@@ -113,8 +123,11 @@ Total Threads : %v%v%v
 -------------------------------------
 `,
 		utils.Colors.OKBLUE, C.Config.Protocol, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, C.Config.Network, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, C.Config.Security, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, credentialStatus, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderHost, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, effectiveSNI, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderPath, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.AddressPort, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.DoUploadTest, utils.Colors.ENDC,
@@ -157,9 +170,12 @@ func (C Configuration) CreateTestConfig(configPath string) Configuration {
 
 	var jsonFileContent struct {
 		Protocol string `json:"protocol"`
+		Network  string `json:"network"`
+		Security string `json:"security"`
 		ID       string `json:"id"`
 		Password string `json:"password"`
 		Host     string `json:"host"`
+		Sni      string `json:"sni"`
 		Port     string `json:"port"`
 		Path     string `json:"path"`
 	}
@@ -172,6 +188,26 @@ func (C Configuration) CreateTestConfig(configPath string) Configuration {
 		protocol = "vmess"
 	}
 
+	network := strings.ToLower(strings.TrimSpace(jsonFileContent.Network))
+	if network == "" {
+		network = "ws"
+	}
+	switch network {
+	case "ws", "grpc", "httpupgrade":
+	default:
+		log.Fatalf("unsupported transport %q; use ws, grpc or httpupgrade", network)
+	}
+
+	security := strings.ToLower(strings.TrimSpace(jsonFileContent.Security))
+	if security == "" {
+		security = "tls"
+	}
+	switch security {
+	case "tls", "none":
+	default:
+		log.Fatalf("unsupported security %q; use tls or none", security)
+	}
+
 	credential := strings.TrimSpace(jsonFileContent.ID)
 	switch protocol {
 	case "vmess", "vless":
@@ -181,19 +217,39 @@ func (C Configuration) CreateTestConfig(configPath string) Configuration {
 		log.Fatalf("unsupported protocol %q; use vmess, trojan or vless", protocol)
 	}
 
-	if strings.TrimSpace(credential) == "" ||
-		strings.TrimSpace(jsonFileContent.Host) == "" ||
-		!strings.Contains(jsonFileContent.Host, ".") ||
-		strings.TrimSpace(jsonFileContent.Port) == "" ||
-		strings.TrimSpace(jsonFileContent.Path) == "" {
-		log.Fatal("scanner configuration requires a credential, WebSocket host, port and path (host must be a DNS name)")
+	host := strings.TrimSpace(jsonFileContent.Host)
+	sni := strings.TrimSpace(jsonFileContent.Sni)
+	if host == "" && sni != "" {
+		host = sni
+	}
+	port := strings.TrimSpace(jsonFileContent.Port)
+	rawPath := strings.TrimSpace(jsonFileContent.Path)
+
+	if strings.TrimSpace(credential) == "" || host == "" || port == "" {
+		log.Fatal("scanner configuration requires a credential, host/address, and port")
+	}
+	if !strings.Contains(host, ".") {
+		log.Fatal("WebSocket/gRPC/HTTPUpgrade Host must be a DNS name")
+	}
+	if (network == "ws" || network == "httpupgrade") && rawPath == "" {
+		log.Fatal("scanner configuration requires a path for WebSocket/HTTPUpgrade")
+	}
+
+	effectivePath := rawPath
+	if network == "ws" || network == "httpupgrade" {
+		effectivePath = "/" + strings.TrimLeft(rawPath, "/")
+	} else if network == "grpc" {
+		effectivePath = strings.TrimLeft(rawPath, "/")
 	}
 
 	C.Config.Protocol = protocol
+	C.Config.Network = network
+	C.Config.Security = security
 	C.Config.UserId = credential
-	C.Config.WsHeaderHost = strings.TrimSpace(jsonFileContent.Host)
-	C.Config.AddressPort = strings.TrimSpace(jsonFileContent.Port)
-	C.Config.WsHeaderPath = "/" + strings.TrimLeft(strings.TrimSpace(jsonFileContent.Path), "/")
+	C.Config.WsHeaderHost = host
+	C.Config.Sni = sni
+	C.Config.AddressPort = port
+	C.Config.WsHeaderPath = effectivePath
 	C.PrintInformation()
 	return C
 }

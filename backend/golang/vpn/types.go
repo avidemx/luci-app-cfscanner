@@ -138,11 +138,22 @@ type TLSSettings struct {
 	Alpn          []string `json:"alpn,omitempty"`
 }
 
+type GRPCSettings struct {
+	ServiceName string `json:"serviceName,omitempty"`
+}
+
+type HTTPUpgradeSettings struct {
+	Host string `json:"host,omitempty"`
+	Path string `json:"path,omitempty"`
+}
+
 type StreamSettings struct {
-	Network     string      `json:"network"`
-	Security    string      `json:"security"`
-	WSSettings  WSSettings  `json:"wsSettings"`
-	TLSSettings TLSSettings `json:"tlsSettings"`
+	Network             string               `json:"network"`
+	Security            string               `json:"security"`
+	WSSettings          *WSSettings          `json:"wsSettings,omitempty"`
+	GRPCSettings        *GRPCSettings        `json:"grpcSettings,omitempty"`
+	HTTPUpgradeSettings *HTTPUpgradeSettings `json:"httpupgradeSettings,omitempty"`
+	TLSSettings         *TLSSettings         `json:"tlsSettings,omitempty"`
 }
 
 type Outbound struct {

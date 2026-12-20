@@ -1,12 +1,17 @@
 export type ScannerProtocol = 'vmess' | 'trojan' | 'vless';
+export type ScannerNetwork = 'ws' | 'grpc' | 'httpupgrade';
+export type ScannerSecurity = 'tls' | 'none';
 export type SubnetSourceMode = 'cloudflare' | 'cloudfront' | 'manual';
 
 export interface AccountProfile {
   id: string;
   name: string;
   protocol: ScannerProtocol;
+  network: ScannerNetwork;
+  security: ScannerSecurity;
   uuid: string;
   host: string;
+  sni: string;
   port: string;
   path: string;
 }
@@ -25,8 +30,11 @@ export interface ScannerSettings {
   enabled: '0' | '1';
   active_profile_id: string;
   protocol: ScannerProtocol;
+  network: ScannerNetwork;
+  security: ScannerSecurity;
   uuid: string;
   host: string;
+  sni: string;
   port: string;
   path: string;
   subnets: string;

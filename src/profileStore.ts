@@ -1,5 +1,11 @@
 import crypto from 'node:crypto';
-import type { AccountProfile, ScannerProtocol, ScannerSettings } from './types.js';
+import type {
+  AccountProfile,
+  ScannerNetwork,
+  ScannerProtocol,
+  ScannerSecurity,
+  ScannerSettings,
+} from './types.js';
 
 export const UUID_REGEX = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 export const DNS_HOST_REGEX = /^[A-Za-z0-9.-]+$/;
@@ -13,8 +19,11 @@ export interface ProfileInput {
   id?: string;
   name?: string;
   protocol?: string;
+  network?: string;
+  security?: string;
   uuid?: string;
   host?: string;
+  sni?: string;
   port?: string | number;
   path?: string;
 }
@@ -27,8 +36,25 @@ export function normalizeProtocol(value: unknown): ScannerProtocol {
   return 'vmess';
 }
 
-export function normalizePath(value: unknown): string {
+export function normalizeNetwork(value: unknown): ScannerNetwork {
+  const lower = String(value ?? '').trim().toLowerCase();
+  if (lower === 'grpc' || lower === 'httpupgrade' || lower === 'ws') {
+    return lower;
+  }
+  return 'ws';
+}
+
+export function normalizeSecurity(value: unknown): ScannerSecurity {
+  const lower = String(value ?? '').trim().toLowerCase();
+  if (lower === 'none') {
+    return 'none';
+  }
+  return 'tls';
+}
+
+export function normalizePath(value: unknown, network: ScannerNetwork = 'ws'): string {
   const trimmed = String(value ?? '').trim();
+  if (network === 'grpc') return trimmed.replace(/^\/+/, '');
   if (!trimmed) return '';
   return trimmed.startsWith('/') ? trimmed : '/' + trimmed;
 }
@@ -45,6 +71,8 @@ export function validateProfileInput(
   }
 
   const protocol = normalizeProtocol(input.protocol);
+  const network = normalizeNetwork(input.network);
+  const security = normalizeSecurity(input.security);
   const uuid = String(input.uuid ?? '').trim();
   if (protocol === 'vmess' || protocol === 'vless') {
     if (!UUID_REGEX.test(uuid)) {
@@ -54,9 +82,17 @@ export function validateProfileInput(
     return { ok: false, message: 'Trojan password is required' };
   }
 
-  const host = String(input.host ?? '').trim();
+  const sni = String(input.sni ?? '').trim();
+  if (sni && (!DNS_HOST_REGEX.test(sni) || !sni.includes('.'))) {
+    return { ok: false, message: 'TLS SNI must be a valid DNS name' };
+  }
+
+  let host = String(input.host ?? '').trim();
+  if (!host && sni) {
+    host = sni;
+  }
   if (!host || !DNS_HOST_REGEX.test(host) || !host.includes('.')) {
-    return { ok: false, message: 'WebSocket Host must be a valid DNS name' };
+    return { ok: false, message: 'Host / Address must be a valid DNS name' };
   }
 
   const port = String(input.port ?? '').trim();
@@ -64,9 +100,9 @@ export function validateProfileInput(
     return { ok: false, message: 'Port must be between 1 and 65535' };
   }
 
-  const path = normalizePath(input.path);
-  if (!path) {
-    return { ok: false, message: 'WebSocket Path is required' };
+  const path = normalizePath(input.path, network);
+  if ((network === 'ws' || network === 'httpupgrade') && !path) {
+    return { ok: false, message: 'Path is required for WebSocket / HTTPUpgrade' };
   }
 
   return {
@@ -74,8 +110,11 @@ export function validateProfileInput(
     data: {
       name,
       protocol,
+      network,
+      security,
       uuid,
       host,
+      sni,
       port,
       path,
     },
@@ -202,8 +241,11 @@ export function applyProfileToSettings(
     ...settings,
     active_profile_id: profile.id,
     protocol: profile.protocol,
+    network: profile.network || 'ws',
+    security: profile.security || 'tls',
     uuid: profile.uuid,
     host: profile.host,
+    sni: profile.sni || '',
     port: profile.port,
     path: profile.path,
   };

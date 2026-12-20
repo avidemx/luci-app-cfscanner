@@ -35,23 +35,32 @@ start_service() {
 
 	config_get active_profile main active_profile ''
 	config_get protocol main protocol vmess
+	config_get network main network ws
+	config_get security main security tls
 	config_get uuid main uuid
 	config_get host main host
+	config_get sni main sni ''
 	config_get port main port 443
 	config_get path main path /api01
 	if [ -n "$active_profile" ]; then
 		config_get p_protocol "$active_profile" protocol ''
+		config_get p_network "$active_profile" network ''
+		config_get p_security "$active_profile" security ''
 		config_get p_uuid "$active_profile" uuid ''
 		config_get p_host "$active_profile" host ''
+		config_get p_sni "$active_profile" sni ''
 		config_get p_port "$active_profile" port ''
 		config_get p_path "$active_profile" path ''
-		[ -n "$p_host" ] && {
+		if [ -n "$p_host" ] || [ -n "$p_sni" ]; then
 			[ -n "$p_protocol" ] && protocol="$p_protocol"
+			[ -n "$p_network" ] && network="$p_network"
+			[ -n "$p_security" ] && security="$p_security"
 			[ -n "$p_uuid" ] && uuid="$p_uuid"
-			host="$p_host"
+			[ -n "$p_host" ] && host="$p_host" || host="$p_sni"
+			sni="$p_sni"
 			[ -n "$p_port" ] && port="$p_port"
-			[ -n "$p_path" ] && path="$p_path"
-		}
+			path="$p_path"
+		fi
 	fi
 	config_get threads main threads 4
 	config_get subnets main subnets /usr/share/cfscanner/cf.local.iplist
@@ -90,13 +99,47 @@ start_service() {
 			;;
 	esac
 
+	[ -z "$network" ] && network=ws
+	case "$network" in
+		ws|grpc|httpupgrade) ;;
+		*)
+			logger -t cfscanner "Unsupported transport: $network"
+			return 1
+			;;
+	esac
+
+	[ -z "$security" ] && security=tls
+	case "$security" in
+		tls|none) ;;
+		*)
+			logger -t cfscanner "Unsupported security: $security"
+			return 1
+			;;
+	esac
+
+	[ -z "$host" ] && [ -n "$sni" ] && host="$sni"
 	case "$host" in
-		*[!A-Za-z0-9.-]*|'') logger -t cfscanner "Invalid or missing WebSocket Host"; return 1 ;;
+		*[!A-Za-z0-9.-]*|'') logger -t cfscanner "Invalid or missing Host / Address"; return 1 ;;
 	esac
 	case "$host" in
 		*.*) ;;
-		*) logger -t cfscanner "WebSocket Host must be a DNS name"; return 1 ;;
+		*) logger -t cfscanner "Host must be a DNS name"; return 1 ;;
 	esac
+	if [ -n "$sni" ]; then
+		case "$sni" in
+			*[!A-Za-z0-9.-]*) logger -t cfscanner "Invalid TLS SNI"; return 1 ;;
+		esac
+		case "$sni" in
+			*.*) ;;
+			*) logger -t cfscanner "TLS SNI must be a DNS name"; return 1 ;;
+		esac
+	fi
+	if [ "$network" = "ws" ] || [ "$network" = "httpupgrade" ]; then
+		[ -n "$path" ] || {
+			logger -t cfscanner "Path is required for WebSocket / HTTPUpgrade"
+			return 1
+		}
+	fi
 
 	is_uint "$port" && [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || {
 		logger -t cfscanner "Port must be between 1 and 65535"
@@ -207,12 +250,15 @@ start_service() {
 	. /usr/share/libubox/jshn.sh
 	json_init
 	json_add_string protocol "$protocol"
+	json_add_string network "$network"
+	json_add_string security "$security"
 	if [ "$protocol" = "trojan" ]; then
 		json_add_string password "$uuid"
 	else
 		json_add_string id "$uuid"
 	fi
 	json_add_string host "$host"
+	json_add_string sni "$sni"
 	json_add_string port "$port"
 	json_add_string path "$path"
 	json_dump > "$RUN_DIR/config.json.tmp" || return 1

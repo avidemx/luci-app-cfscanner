@@ -362,6 +362,10 @@ pre {
   color: var(--text);
 }
 
+.cbi-value-field {
+  min-width: 0;
+}
+
 .cbi-value-field input[type="text"],
 .cbi-value-field input[type="password"],
 .cbi-value-field input[type="number"],
@@ -387,6 +391,19 @@ pre {
   font-size: 12px;
   color: var(--muted);
   max-width: 480px;
+}
+
+.link-import-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 520px;
+}
+
+.link-import-row input[type="text"] {
+  flex: 1 1 240px;
+  max-width: 380px;
 }
 
 .cbi-page-actions {
@@ -620,6 +637,12 @@ pre {
     flex: 0 0 auto;
     gap: 8px;
   }
+
+  .profile-selector-group select,
+  .inline-profile-select {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .profile-selector-bar {
@@ -635,7 +658,7 @@ pre {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1 1 280px;
+  flex: 0 1 auto;
   flex-wrap: wrap;
 }
 

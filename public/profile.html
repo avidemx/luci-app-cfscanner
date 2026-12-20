@@ -57,6 +57,19 @@
         <input id="field-profile-id" type="hidden" value="">
 
         <div class="cbi-value">
+          <label class="cbi-value-title" for="field-profile-link">Import from Link</label>
+          <div class="cbi-value-field">
+            <div class="link-import-row">
+              <input id="field-profile-link" name="share_link" type="text" autocomplete="off" placeholder="vmess://... or vless://... or trojan://...">
+              <button id="profile-import-btn" type="button" class="cbi-button">Import Link</button>
+            </div>
+            <div class="cbi-value-description">
+              Paste a VMess, VLESS, or Trojan share link to fill the form automatically.
+            </div>
+          </div>
+        </div>
+
+        <div class="cbi-value">
           <label class="cbi-value-title" for="field-profile-name">Profile Name</label>
           <div class="cbi-value-field">
             <input id="field-profile-name" name="name" type="text" maxlength="64" placeholder="e.g. Singapore VMess">
@@ -78,9 +91,33 @@
         </div>
 
         <div class="cbi-value">
+          <label class="cbi-value-title" for="field-network">Transport</label>
+          <div class="cbi-value-field">
+            <select id="field-network" name="network">
+              <option value="ws">WebSocket (ws)</option>
+              <option value="grpc">gRPC (grpc)</option>
+              <option value="httpupgrade">HTTPUpgrade (httpupgrade)</option>
+            </select>
+            <div class="cbi-value-description">
+              Cloudflare CDN proxy transports: WebSocket, gRPC, or HTTPUpgrade.
+            </div>
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-security">TLS Security</label>
+          <div class="cbi-value-field">
+            <select id="field-security" name="security">
+              <option value="tls">TLS (tls)</option>
+              <option value="none">None (none)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="cbi-value">
           <label class="cbi-value-title" for="field-uuid">UUID / Password</label>
           <div class="cbi-value-field">
-            <input id="field-uuid" name="uuid" type="password" autocomplete="off">
+            <input id="field-uuid" name="uuid" type="text" autocomplete="off">
             <div class="cbi-value-description">
               VMess and VLESS require a UUID. Trojan requires the account password.
             </div>
@@ -88,11 +125,21 @@
         </div>
 
         <div class="cbi-value">
-          <label class="cbi-value-title" for="field-host">WebSocket Host Header</label>
+          <label class="cbi-value-title" for="field-host">Host / Address</label>
           <div class="cbi-value-field">
             <input id="field-host" name="host" type="text" placeholder="example.com">
             <div class="cbi-value-description">
-              The HTTP Host header sent to the WebSocket server.
+              HTTP Host header for WebSocket/HTTPUpgrade, or server domain for gRPC.
+            </div>
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-sni">TLS SNI (Optional)</label>
+          <div class="cbi-value-field">
+            <input id="field-sni" name="sni" type="text" placeholder="Leave blank to use Host">
+            <div class="cbi-value-description">
+              Optional TLS Server Name Indication (SNI). Defaults to Host when blank.
             </div>
           </div>
         </div>
@@ -105,9 +152,12 @@
         </div>
 
         <div class="cbi-value">
-          <label class="cbi-value-title" for="field-path">WebSocket Path</label>
+          <label class="cbi-value-title" for="field-path">Path / Service Name</label>
           <div class="cbi-value-field">
             <input id="field-path" name="path" type="text" placeholder="/api01" value="/api01">
+            <div class="cbi-value-description">
+              WebSocket/HTTPUpgrade path (e.g. /api01), or gRPC serviceName.
+            </div>
           </div>
         </div>
 

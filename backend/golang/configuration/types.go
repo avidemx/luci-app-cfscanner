@@ -20,6 +20,8 @@ type ConfigStruct struct {
 	AddressPort     string
 	UserId          string
 	Protocol        string
+	Network         string
+	Security        string
 	WsHeaderHost    string
 	WsHeaderPath    string
 	Sni             string

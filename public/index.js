@@ -153,7 +153,9 @@
     profiles.forEach(function (prof) {
       var opt = document.createElement('option');
       opt.value = prof.id;
-      opt.textContent = prof.name + ' (' + String(prof.protocol || 'vmess').toUpperCase() + ' - ' + prof.host + ')';
+      var net = String(prof.network || 'ws').toUpperCase();
+      var sec = prof.security === 'none' ? '' : '+TLS';
+      opt.textContent = prof.name + ' (' + String(prof.protocol || 'vmess').toUpperCase() + ' ' + net + sec + ' - ' + prof.host + ')';
       if (prof.id === activeId) {
         opt.selected = true;
       }

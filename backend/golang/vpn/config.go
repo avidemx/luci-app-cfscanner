@@ -49,34 +49,62 @@ func createInbound() []Inbound {
 
 func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 	serverPort, _ := strconv.Atoi(C.Config.AddressPort)
-	serverName := C.Config.WsHeaderHost
+	network := strings.ToLower(strings.TrimSpace(C.Config.Network))
+	if network == "" {
+		network = "ws"
+	}
+	security := strings.ToLower(strings.TrimSpace(C.Config.Security))
+	if security == "" {
+		security = "tls"
+	}
+	serverName := strings.TrimSpace(C.Config.Sni)
+	if serverName == "" {
+		serverName = strings.TrimSpace(C.Config.WsHeaderHost)
+	}
 	modern := UseModernExternalXrayConfig()
 
-	var wsSettings WSSettings
-	if modern {
-		wsSettings = WSSettings{
-			Host: C.Config.WsHeaderHost,
-			Path: C.Config.WsHeaderPath,
-		}
-	} else {
-		wsSettings = WSSettings{
-			Headers: &WSHeaders{
+	streamSettings := StreamSettings{
+		Network:  network,
+		Security: security,
+	}
+
+	switch network {
+	case "ws":
+		if modern {
+			streamSettings.WSSettings = &WSSettings{
 				Host: C.Config.WsHeaderHost,
-			},
+				Path: C.Config.WsHeaderPath,
+			}
+		} else {
+			streamSettings.WSSettings = &WSSettings{
+				Headers: &WSHeaders{
+					Host: C.Config.WsHeaderHost,
+				},
+				Path: C.Config.WsHeaderPath,
+			}
+		}
+	case "grpc":
+		streamSettings.GRPCSettings = &GRPCSettings{
+			ServiceName: C.Config.WsHeaderPath,
+		}
+	case "httpupgrade":
+		streamSettings.HTTPUpgradeSettings = &HTTPUpgradeSettings{
+			Host: C.Config.WsHeaderHost,
 			Path: C.Config.WsHeaderPath,
 		}
 	}
 
-	streamSettings := StreamSettings{
-		Network:    "ws",
-		Security:   "tls",
-		WSSettings: wsSettings,
-		TLSSettings: TLSSettings{
+	if security == "tls" {
+		alpn := []string{"http/1.1"}
+		if network == "grpc" {
+			alpn = []string{"h2"}
+		}
+		streamSettings.TLSSettings = &TLSSettings{
 			ServerName:    serverName,
 			AllowInsecure: false,
 			Fingerprint:   "chrome",
-			Alpn:          []string{"http/1.1"},
-		},
+			Alpn:          alpn,
+		}
 	}
 
 	protocol := strings.ToLower(C.Config.Protocol)

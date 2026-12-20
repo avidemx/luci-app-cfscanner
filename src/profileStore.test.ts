@@ -18,8 +18,11 @@ function makeBaseSettings(): ScannerSettings {
     enabled: '1',
     active_profile_id: '',
     protocol: 'vmess',
+    network: 'ws',
+    security: 'tls',
     uuid: '',
     host: '',
+    sni: '',
     port: '443',
     path: '/api01',
     subnets: '104.16.0.0/13',
@@ -44,7 +47,7 @@ function makeBaseSettings(): ScannerSettings {
   };
 }
 
-test('validateProfileInput rejects invalid fields and normalizes valid path', () => {
+test('validateProfileInput rejects invalid fields, supports tcp/sni, and normalizes path', () => {
   const missingName = validateProfileInput({
     name: '  ',
     protocol: 'vmess',
@@ -68,8 +71,11 @@ test('validateProfileInput rejects invalid fields and normalizes valid path', ()
   const okTrojan = validateProfileInput({
     name: 'Trojan SG',
     protocol: 'trojan',
+    network: 'ws',
+    security: 'tls',
     uuid: 'my-secret-pass',
     host: 'sg.example.com',
+    sni: 'bug.example.com',
     port: '8443',
     path: 'trojan-ws',
   });
@@ -77,6 +83,25 @@ test('validateProfileInput rejects invalid fields and normalizes valid path', ()
   if (okTrojan.ok) {
     assert.equal(okTrojan.data.path, '/trojan-ws');
     assert.equal(okTrojan.data.port, '8443');
+    assert.equal(okTrojan.data.sni, 'bug.example.com');
+  }
+
+  const okHu = validateProfileInput({
+    name: 'VLESS HTTPUpgrade',
+    protocol: 'vless',
+    network: 'httpupgrade',
+    security: 'tls',
+    uuid: SAMPLE_UUID_1,
+    host: 'edge.example.com',
+    sni: 'sni.example.com',
+    port: '443',
+    path: 'upgrade',
+  });
+  assert.equal(okHu.ok, true);
+  if (okHu.ok) {
+    assert.equal(okHu.data.network, 'httpupgrade');
+    assert.equal(okHu.data.path, '/upgrade');
+    assert.equal(okHu.data.sni, 'sni.example.com');
   }
 });
 
@@ -127,10 +152,13 @@ test('upsertProfile creates, prevents duplicate names, and edits existing profil
       id: add1.profile.id,
       name: 'SG Updated',
       protocol: 'vmess',
+      network: 'grpc',
+      security: 'tls',
       uuid: SAMPLE_UUID_1,
       host: 'sg2.example.com',
+      sni: 'sni2.example.com',
       port: '2053',
-      path: '/ws',
+      path: 'grpc-svc',
     },
     false
   );
@@ -141,6 +169,9 @@ test('upsertProfile creates, prevents duplicate names, and edits existing profil
   const edited = state.profiles.find((p) => p.id === add1.profile.id);
   assert.equal(edited?.host, 'sg2.example.com');
   assert.equal(edited?.name, 'SG Updated');
+  assert.equal(edited?.network, 'grpc');
+  assert.equal(edited?.sni, 'sni2.example.com');
+  assert.equal(edited?.path, 'grpc-svc');
 });
 
 test('selectProfile and deleteProfile switch active profile and sync settings cleanly', () => {
@@ -150,6 +181,7 @@ test('selectProfile and deleteProfile switch active profile and sync settings cl
     protocol: 'vmess',
     uuid: SAMPLE_UUID_1,
     host: 'a.example.com',
+    sni: 'sni-a.example.com',
     port: '443',
     path: '/a',
   });
@@ -178,6 +210,7 @@ test('selectProfile and deleteProfile switch active profile and sync settings cl
   const settings = applyProfileToSettings(makeBaseSettings(), sel.profile);
   assert.equal(settings.active_profile_id, p1.profile.id);
   assert.equal(settings.host, 'a.example.com');
+  assert.equal(settings.sni, 'sni-a.example.com');
 
   const del = deleteProfile(state, p1.profile.id);
   assert.equal(del.ok, true);
