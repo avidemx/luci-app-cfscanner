@@ -11,7 +11,7 @@ import (
 )
 
 // DownloadSpeedTest conducts a download speed test on ip and returns download speed and download latency
-func DownloadSpeedTest(nBytes int, proxies map[string]string, timeout time.Duration) (float64, float64, error) {
+func DownloadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, totalTimeout time.Duration) (float64, float64, error) {
 	startTime := time.Now()
 
 	// Create byte slice of nBytes
@@ -36,15 +36,21 @@ func DownloadSpeedTest(nBytes int, proxies map[string]string, timeout time.Durat
 	req.URL.RawQuery = q.Encode()
 
 	// Set up client
-	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{Proxy: http.ProxyURL(proxy)},
+	transport := &http.Transport{
+		Proxy: http.ProxyURL(proxy),
+		TLSHandshakeTimeout: 5 * time.Second,
+		ResponseHeaderTimeout: headerTimeout,
 	}
+	client := &http.Client{
+		Timeout: totalTimeout,
+		Transport: transport,
+	}
+	defer transport.CloseIdleConnections()
 
 	// Send request and write response to data slice
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, 0, fmt.Errorf("error sending request: %v", err)
+		return 0, 0, fmt.Errorf("error awaiting download response (header timeout %s, total timeout %s): %w", headerTimeout, totalTimeout, err)
 	}
 	defer func(Body io.ReadCloser) {
 		err := Body.Close()
@@ -55,7 +61,7 @@ func DownloadSpeedTest(nBytes int, proxies map[string]string, timeout time.Durat
 
 	_, err = io.ReadFull(resp.Body, data)
 	if err != nil {
-		return 0, 0, fmt.Errorf("error reading response body: %v", err)
+		return 0, 0, fmt.Errorf("error reading download body (total timeout %s): %w", totalTimeout, err)
 	}
 
 	// Calculate download time and speed
