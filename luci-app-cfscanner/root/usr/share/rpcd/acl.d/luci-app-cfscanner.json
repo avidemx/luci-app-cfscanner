@@ -1,0 +1,17 @@
+{
+	"luci-app-cfscanner": {
+		"description": "CFScanner LuCI application permissions",
+		"read": {
+			"ubus": {
+				"cfscanner": [ "status", "results", "logs" ],
+				"uci": [ "get" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"cfscanner": [ "start", "stop", "clear_logs" ],
+				"uci": [ "set", "commit", "delete" ]
+			}
+		}
+	}
+}
