@@ -9,7 +9,7 @@
 		},
 		"write": {
 			"ubus": {
-				"cfscanner": [ "start", "stop" ],
+				"cfscanner": [ "start", "stop", "clear_logs" ],
 				"uci": [ "set", "commit", "delete" ]
 			}
 		}
