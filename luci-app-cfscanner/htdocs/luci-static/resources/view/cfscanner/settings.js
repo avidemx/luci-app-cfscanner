@@ -101,16 +101,6 @@ return view.extend({
 		o.default = '3';
 		o.depends('upload', '1');
 
-		return m.render().then(function(node) {
-			return E('div', { 'class': 'cfscanner-settings' }, [
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('a', {
-						'class': 'cbi-button',
-						'href': L.url('admin/services/cfscanner/main')
-					}, _('Back to Dashboard'))
-				]),
-				node
-			]);
-		});
+		return m.render();
 	}
 });
