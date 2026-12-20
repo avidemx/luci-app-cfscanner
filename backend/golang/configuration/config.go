@@ -29,6 +29,10 @@ var (
 )
 
 func (C Configuration) PrintInformation() {
+	credentialStatus := "not configured"
+	if C.Config.UserId != "" {
+		credentialStatus = "configured"
+	}
 	fmt.Printf(`-------------------------------------
 Configuration :
 Protocol : %v%v%v
@@ -54,7 +58,7 @@ Total Threads : %v%v%v
 -------------------------------------
 `,
 		utils.Colors.OKBLUE, C.Config.Protocol, utils.Colors.ENDC,
-		utils.Colors.OKBLUE, C.Config.UserId, utils.Colors.ENDC,
+		utils.Colors.OKBLUE, credentialStatus, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderHost, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.WsHeaderPath, utils.Colors.ENDC,
 		utils.Colors.OKBLUE, C.Config.AddressPort, utils.Colors.ENDC,
@@ -83,7 +87,7 @@ func (C Configuration) CreateTestConfig(configPath string) Configuration {
 
 	jsonFile, err := os.Open(configPath)
 	if err != nil {
-		log.Printf("%vError occurred during opening the configuration file.\\n%v",
+		log.Printf("%vError occurred during opening the configuration file.\n%v",
 			utils.Colors.WARNING, utils.Colors.ENDC)
 		log.Fatal(err)
 	}
