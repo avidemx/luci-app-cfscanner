@@ -88,7 +88,7 @@ emit_action() {
 }
 
 emit_stop() {
-	local ok=0
+	local ok=0 message='Scanner stopped'
 	if stop_scanner; then
 		ok=1
 	else
