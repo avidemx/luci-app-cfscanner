@@ -116,8 +116,7 @@ stop_scanner() {
 
 	rm -f "$PID_FILE"
 
-	# The scanner is already gone; let procd discard its instance asynchronously.
-	(/etc/init.d/cfscanner stop >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &
+	# procd observes the process exit and reaps the non-respawned instance.
 	return 0
 }
 
