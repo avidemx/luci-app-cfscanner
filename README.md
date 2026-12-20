@@ -25,54 +25,53 @@ when the source and UI are ready for a full architecture build.
 ## LuCI
 
 Open **Services → CFScanner → Dashboard** to start/stop scans, view the process
-state, sorted results and recent logs. Use **Clear Logs** beside the Recent Logs
-heading to empty the current scan log. **CFScanner → Settings** contains separate
-Connection, Scan Settings and Speed Tests tabs.
+state, sorted results and recent logs. Dashboard logs, status and results update
+automatically every second while the page is open. The single Start/Stop button
+keeps a fixed position. **Clear Logs** beside Recent Logs empties the current
+scanner log. **CFScanner → Settings** contains Connection, Scan Settings and
+Speed Tests tabs; the Settings form uses the built-in LuCI Save/Save & Apply
+controls without an extra dashboard navigation button.
 
-The Start/Stop control waits for the scanner process to reach the requested state
-before reporting success. The process state is identified by the actual
-`/usr/bin/cfscanner` executable, not by a generic process-name match. The subnet
-setting accepts a file path, single IP or CIDR. The upstream subnet list is bundled
-by default. Upload testing and fronting testing are disabled by default.
+The scanner process state is identified by the actual `/usr/bin/cfscanner`
+executable, not by a generic process-name match. The subnet setting accepts a
+file path, single IP or CIDR. The upstream subnet list is bundled by default.
+Upload testing and fronting testing are disabled by default.
 
 The app runs within LuCI; it does not create a separate web server. The procd
 service stores runtime configuration under `/var/run/cfscanner`, results under
 `/var/lib/cfscanner/results` and logs under `/var/log/cfscanner`.
 
-## Manual UI and service testing without a package build
+## Manual UI testing without a package build
 
-The following files can be copied to the router for a manual test:
+The following files can be copied to the router for a manual UI test:
 
 - `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js` →
   `/www/luci-static/resources/view/cfscanner/index.js`
 - `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/settings.js` →
   `/www/luci-static/resources/view/cfscanner/settings.js`
-- `luci-app-cfscanner/root/usr/share/luci/menu.d/luci-app-cfscanner.json` →
-  `/usr/share/luci/menu.d/luci-app-cfscanner.json`
-- `luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner` →
-  `/usr/libexec/rpcd/cfscanner`
-- `luci-app-cfscanner/root/usr/bin/cfscanner-run` →
-  `/usr/bin/cfscanner-run`
-- `luci-app-cfscanner/root/usr/share/rpcd/acl.d/luci-app-cfscanner.json` →
-  `/usr/share/rpcd/acl.d/luci-app-cfscanner.json`
 
-Make the two RPC/launcher scripts executable, clear LuCI's menu cache, restart
-rpcd and refresh the browser:
+For live polling, copy the updated Dashboard JavaScript. Clear LuCI's cache and
+refresh the browser after copying:
 
 ```sh
-chmod 755 /usr/libexec/rpcd/cfscanner /usr/bin/cfscanner-run
 rm -f /tmp/luci-indexcache*
-/etc/init.d/rpcd restart
 ```
 
-The init script and UCI changes can also be copied separately when testing
-service configuration. Do not overwrite an existing `/etc/config/cfscanner`
-during a UI-only update, or saved credentials and settings may be lost.
+The RPC handler and scanner launcher files are unchanged by this UI update.
+They remain at `/usr/libexec/rpcd/cfscanner` and `/usr/bin/cfscanner-run`.
 
-**Important:** the Trojan/VLESS outbound support and the corrected speed-test
-timeouts are Go engine changes. They cannot take effect by copying the Go source
-to an OpenWrt router; the `cfscanner` executable must be rebuilt before those
-backend changes can be tested. The workflow is intentionally not triggered by
-pushes, so UI-only edits will not start package builds.
+Do not overwrite an existing `/etc/config/cfscanner` during a UI-only update,
+or saved credentials and settings may be lost.
+
+**Important — Go binary version:** the source code passes a download HTTP timeout
+of `MaxDlTime + MaxDlLatency` (5 seconds with the example settings of 2 + 3),
+so the client is not cut off at the latency limit before the transfer window.
+That source change only takes effect after rebuilding and installing the
+architecture-specific `/usr/bin/cfscanner` executable. Copying LuCI files or Go
+source does not update an already-installed binary. The latest Go source also
+prints only whether a credential is configured; older binaries may still print
+the actual UUID in their startup configuration. Rotate any credential exposed
+in old logs. The GitHub workflow is intentionally manual and is not triggered
+by pushes.
 
 See [UPSTREAM.md](UPSTREAM.md) for source attribution and licensing details.
