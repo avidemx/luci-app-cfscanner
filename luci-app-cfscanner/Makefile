@@ -7,7 +7,7 @@ PKG_LICENSE:=GPL-3.0-only
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=2
 
-# The package contains an architecture-specific Go executable.
-# Do not set LUCI_PKGARCH:=all.
+# The package embeds the target-specific Go scanner executable.
+LUCI_PKGARCH:=$(ARCH_PACKAGES)
 
 include $(TOPDIR)/feeds/luci/luci.mk
