@@ -3,12 +3,13 @@
 Native LuCI interface and OpenWrt service integration for
 [MortezaBashsiz/CFScanner](https://github.com/MortezaBashsiz/CFScanner).
 
-- `cfscanner`: architecture-specific Go scanner engine with Xray-core support.
+- `cfscanner`: architecture-specific Go scanner engine with embedded Xray-core.
 - `luci-app-cfscanner`: architecture-independent native LuCI interface, rpcd ACL,
   UCI settings and procd service.
 
-The scanner runs in Xray/VMess/WebSocket/TLS mode. Configure your own VMess UUID
-and Cloudflare-proxied host before starting a scan. No demo credentials are bundled.
+The scanner supports VMess, Trojan and VLESS over WebSocket/TLS. Configure your
+own endpoint and credential before starting a scan: VMess/VLESS use a UUID,
+while Trojan uses its password. No demo credentials are bundled.
 
 ## Build matrix
 
@@ -18,15 +19,14 @@ x86_64, aarch64_generic, aarch64_cortex-a53, arm_cortex-a7_neon-vfpv4 and
 mipsel_24kc. Each target is supported only after both the Go cross-build and
 OpenWrt SDK package build pass.
 
-Open **Actions → Build OpenWrt packages → Run workflow** to generate artifacts.
-Install the matching `cfscanner` engine package first, followed by
-`luci-app-cfscanner`.
+Builds are manual only. Open **Actions → Build OpenWrt packages → Run workflow**
+when the source and UI are ready for a full architecture build.
 
 ## LuCI
 
-Open **Network → CFScanner** to start/stop scans and view status, sorted results
-and recent logs. **CFScanner → Settings** configures the endpoint, subnet source,
-threads, retries and speed/latency tests.
+Open **Network → CFScanner → Dashboard** to start/stop scans and view status,
+sorted results and recent logs. **CFScanner → Settings** contains separate
+Connection, Scan Settings and Speed Tests tabs.
 
 The subnet setting accepts a file path, single IP or CIDR. The upstream subnet
 list is bundled by default. Upload testing and fronting testing are disabled by
@@ -35,5 +35,25 @@ default.
 The app runs within LuCI; it does not create a separate web server. The procd
 service stores runtime configuration under `/var/run/cfscanner`, results under
 `/var/lib/cfscanner/results` and logs under `/var/log/cfscanner`.
+
+## Manual UI testing without a package build
+
+The LuCI view files can be copied to the router for a quick interface test:
+
+- `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js` →
+  `/www/luci-static/resources/view/cfscanner/index.js`
+- `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/settings.js` →
+  `/www/luci-static/resources/view/cfscanner/settings.js`
+- `luci-app-cfscanner/root/usr/share/luci/menu.d/luci-app-cfscanner.json` →
+  `/usr/share/luci/menu.d/luci-app-cfscanner.json`
+
+After copying the menu file, restart rpcd and refresh the browser. The init script
+and UCI changes can also be copied separately when testing service configuration.
+
+**Important:** the Trojan/VLESS outbound support and the corrected speed-test
+timeouts are Go engine changes. They cannot take effect by copying the Go source
+to an OpenWrt router; the `cfscanner` executable must be rebuilt before those
+backend changes can be tested. The workflow is intentionally not triggered by
+pushes, so UI-only edits will not start package builds.
 
 See [UPSTREAM.md](UPSTREAM.md) for source attribution and licensing details.
