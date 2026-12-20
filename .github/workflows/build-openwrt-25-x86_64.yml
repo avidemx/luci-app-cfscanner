@@ -69,6 +69,16 @@ jobs:
             go build -trimpath -ldflags="-s -w -buildid=" \
             -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
           chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner-run
+          chmod 755 ../../luci-app-cfscanner/root/etc/init.d/cfscanner
+          chmod 755 ../../luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner
+          if [ -f ../../luci-app-cfscanner/root/etc/uci-defaults/99-luci-app-cfscanner ]; then
+            chmod 644 ../../luci-app-cfscanner/root/etc/uci-defaults/99-luci-app-cfscanner
+          fi
+          ls -la ../../luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner \
+            ../../luci-app-cfscanner/root/etc/init.d/cfscanner \
+            ../../luci-app-cfscanner/root/usr/bin/cfscanner-run \
+            ../../luci-app-cfscanner/root/usr/bin/cfscanner
           file ../../luci-app-cfscanner/root/usr/bin/cfscanner
 
       - name: Build unified OpenWrt 25 x86_64 package

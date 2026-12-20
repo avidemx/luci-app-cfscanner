@@ -7,13 +7,13 @@
 var callXrayStatus = rpc.declare({
 	object: 'cfscanner',
 	method: 'xray_status',
-	expect: {}
+	expect: { '': {} }
 });
 
 var callXrayUpdate = rpc.declare({
 	object: 'cfscanner',
 	method: 'xray_update',
-	expect: {}
+	expect: { '': {} }
 });
 
 return view.extend({

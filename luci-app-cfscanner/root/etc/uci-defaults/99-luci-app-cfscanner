@@ -1,0 +1,13 @@
+#!/bin/sh
+
+# Ensure executable permissions survive exports/syncs that may strip file modes.
+chmod 0755 /usr/libexec/rpcd/cfscanner 2>/dev/null || true
+chmod 0755 /etc/init.d/cfscanner 2>/dev/null || true
+chmod 0755 /usr/bin/cfscanner-run 2>/dev/null || true
+chmod 0755 /usr/bin/cfscanner 2>/dev/null || true
+
+# Refresh LuCI caches and reload rpcd so ubus object "cfscanner" is registered.
+rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/* 2>/dev/null || true
+/etc/init.d/rpcd restart >/dev/null 2>&1 || true
+
+exit 0
