@@ -1,13 +1,13 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=Cloudflare Scanner
-LUCI_DESCRIPTION:=Native LuCI interface for the CFScanner edge IP scanner
-LUCI_DEPENDS:=+cfscanner +rpcd
-LUCI_PKGARCH:=all
+LUCI_DESCRIPTION:=Cloudflare edge IP scanner with embedded Go/Xray engine and native LuCI interface
+LUCI_DEPENDS:=+rpcd +ca-bundle
 PKG_LICENSE:=GPL-3.0-only
 PKG_VERSION:=1.0.0
 PKG_RELEASE:=2
 
-include $(TOPDIR)/feeds/luci/luci.mk
+# The package contains an architecture-specific Go executable.
+# Do not set LUCI_PKGARCH:=all.
 
-# call BuildPackage - OpenWrt buildroot signature
+include $(TOPDIR)/feeds/luci/luci.mk
