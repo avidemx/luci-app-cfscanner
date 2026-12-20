@@ -6,7 +6,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
 
 	// The following are necessary as they register handlers in their init functions.
 	_ "github.com/xtls/xray-core/app/dispatcher"
@@ -57,6 +59,11 @@ import (
 	_ "github.com/xtls/xray-core/main/confloader/external"
 )
 
+var (
+	modernXrayOnce sync.Once
+	modernXrayFlag bool
+)
+
 // FindExternalXray returns the path to a standalone official xray binary if installed.
 func FindExternalXray() string {
 	candidates := []string{"/usr/bin/xray", "/usr/local/bin/xray"}
@@ -70,6 +77,34 @@ func FindExternalXray() string {
 		return p
 	}
 	return ""
+}
+
+// UseModernExternalXrayConfig returns true when an external Xray binary v24+ is present,
+// which supports flat outbound settings and independent wsSettings.host without deprecation warnings.
+func UseModernExternalXrayConfig() bool {
+	modernXrayOnce.Do(func() {
+		extPath := FindExternalXray()
+		if extPath == "" {
+			return
+		}
+		out, err := exec.Command(extPath, "version").Output()
+		if err != nil {
+			return
+		}
+		firstLine := strings.Split(strings.TrimSpace(string(out)), "\n")[0]
+		for _, tok := range strings.Fields(firstLine) {
+			dot := strings.IndexByte(tok, '.')
+			if dot <= 0 {
+				continue
+			}
+			major, err := strconv.Atoi(tok[:dot])
+			if err == nil {
+				modernXrayFlag = major >= 24
+				return
+			}
+		}
+	})
+	return modernXrayFlag
 }
 
 func XRayInstance(configPath string) (ScanWorker, error) {

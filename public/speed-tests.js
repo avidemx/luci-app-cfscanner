@@ -30,6 +30,7 @@
     loadedSettings = settings;
     document.getElementById('field-threads').value = settings.threads || '4';
     document.getElementById('field-tries').value = settings.tries || '1';
+    document.getElementById('field-shuffle').checked = settings.shuffle !== '0';
     document.getElementById('field-fronting').checked = settings.fronting === '1';
     document.getElementById('field-fronting_timeout').value = settings.fronting_timeout || '1';
     document.getElementById('field-download_speed').value = settings.download_speed || '50';
@@ -46,6 +47,7 @@
     return {
       threads: document.getElementById('field-threads').value.trim(),
       tries: document.getElementById('field-tries').value.trim(),
+      shuffle: document.getElementById('field-shuffle').checked ? '1' : '0',
       fronting: document.getElementById('field-fronting').checked ? '1' : '0',
       fronting_timeout: document.getElementById('field-fronting_timeout').value.trim(),
       download_speed: document.getElementById('field-download_speed').value.trim(),

@@ -70,14 +70,53 @@ export function parseSubnetLines(lines: string[]): ParsedSubnets {
  * Lazily yields IP addresses from parsed subnets without allocating the entire
  * expanded Cloudflare CIDR space (which spans millions of addresses) in memory.
  */
-export function* iterateIps(parsed: ParsedSubnets): Generator<string> {
-  for (const entry of parsed.entries) {
+export function* iterateIps(parsed: ParsedSubnets, shuffle = false): Generator<string> {
+  if (!shuffle) {
+    for (const entry of parsed.entries) {
+      if (entry.type === 'single') {
+        yield entry.ip;
+      } else {
+        const { start, count } = entry.range;
+        for (let i = 0; i < count; i++) {
+          yield uint32ToIpv4((start + i) >>> 0);
+        }
+      }
+    }
+    return;
+  }
+
+  const entries = [...parsed.entries];
+  for (let i = entries.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [entries[i], entries[j]] = [entries[j], entries[i]];
+  }
+
+  const states = entries.map((entry) => {
     if (entry.type === 'single') {
-      yield entry.ip;
+      return { type: 'single' as const, ip: entry.ip, done: false };
+    }
+    const { start, count } = entry.range;
+    const offset = Math.floor(Math.random() * count);
+    // Any odd integer is coprime to 2^k (IPv4 CIDR block sizes are always powers of 2).
+    const step = count <= 1 ? 1 : ((Math.floor(Math.random() * count) | 1) >>> 0) % count || 1;
+    return { type: 'cidr' as const, start, count, offset, step, index: 0 };
+  });
+
+  let remaining = states.length;
+  while (remaining > 0) {
+    const pick = Math.floor(Math.random() * remaining);
+    const state = states[pick];
+    if (state.type === 'single') {
+      yield state.ip;
+      states[pick] = states[remaining - 1];
+      remaining -= 1;
     } else {
-      const { start, count } = entry.range;
-      for (let i = 0; i < count; i++) {
-        yield uint32ToIpv4((start + i) >>> 0);
+      const pos = (state.offset + state.index * state.step) % state.count;
+      state.index += 1;
+      yield uint32ToIpv4((state.start + pos) >>> 0);
+      if (state.index >= state.count) {
+        states[pick] = states[remaining - 1];
+        remaining -= 1;
       }
     }
   }

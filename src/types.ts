@@ -20,6 +20,7 @@ export interface ScannerSettings {
   manual_subnets: string;
   threads: string;
   tries: string;
+  shuffle: '0' | '1';
   fronting: '0' | '1';
   fronting_timeout: string;
   download_speed: string;

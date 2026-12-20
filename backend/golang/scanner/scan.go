@@ -8,6 +8,7 @@ import (
 	"CFScanner/vpn"
 	"fmt"
 	"math"
+	"net"
 	"os"
 	"runtime"
 	"sort"
@@ -61,6 +62,27 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 	var proxies map[string]string = nil
 	var process vpn.ScanWorker
 
+	targetPort := strings.TrimSpace(Config.Config.AddressPort)
+	if targetPort == "" {
+		targetPort = "443"
+	}
+	tcpTimeout := 1500 * time.Millisecond
+	if Config.Config.FrontingTimeout > 0 && Config.Config.FrontingTimeout < 1.5 {
+		tcpTimeout = time.Duration(Config.Config.FrontingTimeout * float64(time.Second))
+	}
+	tcpConn, tcpErr := net.DialTimeout("tcp", net.JoinHostPort(ip, targetPort), tcpTimeout)
+	if tcpErr != nil {
+		ld := logger.ScannerManage{
+			IP:      ip,
+			Status:  logger.FailStatus,
+			Message: "TCP Connect Error",
+			Cause:   fmt.Sprintf("port %s unreachable (%v)", targetPort, tcpErr),
+		}
+		ld.Print()
+		return nil
+	}
+	_ = tcpConn.Close()
+
 	if Worker.Vpn {
 		// create config for desired ip
 		xrayConfigPath := vpn.XRayConfig(ip, &Config)
@@ -109,12 +131,24 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 
 		// Check download speed
 		if m, done := downloader(ip, Download, proxies, result, metrics); done {
+			if Worker.Vpn {
+				if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
+					ld := logger.ScannerManage{IP: ip, Status: logger.FailStatus, Message: "Xray stderr", Cause: xrayErr}
+					ld.Print()
+				}
+			}
 			return m
 		}
 
 		// upload speed test
 		if Config.Config.DoUploadTest {
 			if m2, done2 := uploader(ip, Upload, proxies, result, metrics); done2 {
+				if Worker.Vpn {
+					if xrayErr := strings.TrimSpace(process.Stderr()); xrayErr != "" {
+						ld := logger.ScannerManage{IP: ip, Status: logger.FailStatus, Message: "Xray stderr", Cause: xrayErr}
+						ld.Print()
+					}
+				}
 				return m2
 			}
 		}

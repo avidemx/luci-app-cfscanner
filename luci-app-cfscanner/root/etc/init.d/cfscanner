@@ -39,6 +39,7 @@ start_service() {
 	config_get subnet_source_mode main subnet_source_mode cloudflare
 	config_get manual_subnets main manual_subnets ''
 	config_get tries main tries 1
+	config_get shuffle main shuffle 1
 	config_get download_speed main download_speed 50
 	config_get download_time main download_time 2
 	config_get download_latency main download_latency 3
@@ -197,6 +198,7 @@ start_service() {
 		--download-time "$download_time" \
 		--download-latency "$download_latency" \
 		--vpn --writer csv
+	[ "$shuffle" = "1" ] && procd_append_param command --shuffle
 	[ "$upload" = "1" ] && procd_append_param command \
 		--upload --upload-speed "$upload_speed" \
 		--upload-time "$upload_time" --upload-latency "$upload_latency"

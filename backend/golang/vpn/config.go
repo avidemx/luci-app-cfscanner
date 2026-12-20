@@ -50,18 +50,27 @@ func createInbound() []Inbound {
 func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 	serverPort, _ := strconv.Atoi(C.Config.AddressPort)
 	serverName := C.Config.WsHeaderHost
+	modern := UseModernExternalXrayConfig()
 
-	streamSettings := StreamSettings{
-		Network:  "ws",
-		Security: "tls",
-		WSSettings: WSSettings{
-			Headers: struct {
-				Host string `json:"Host"`
-			}{
+	var wsSettings WSSettings
+	if modern {
+		wsSettings = WSSettings{
+			Host: C.Config.WsHeaderHost,
+			Path: C.Config.WsHeaderPath,
+		}
+	} else {
+		wsSettings = WSSettings{
+			Headers: &WSHeaders{
 				Host: C.Config.WsHeaderHost,
 			},
 			Path: C.Config.WsHeaderPath,
-		},
+		}
+	}
+
+	streamSettings := StreamSettings{
+		Network:    "ws",
+		Security:   "tls",
+		WSSettings: wsSettings,
 		TLSSettings: TLSSettings{
 			ServerName:    serverName,
 			AllowInsecure: false,
@@ -73,31 +82,56 @@ func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 	protocol := strings.ToLower(C.Config.Protocol)
 	var settings OutboundSettings
 
-	switch protocol {
-	case "trojan":
-		settings.Servers = []TrojanServer{{
-			Address:  IP,
-			Port:     serverPort,
-			Password: C.Config.UserId,
-		}}
-	case "vless":
-		settings.VNext = []VNext{{
-			Address: IP,
-			Port:    serverPort,
-			Users: []VLESSUser{{
+	if modern {
+		switch protocol {
+		case "trojan":
+			settings = OutboundSettings{
+				Address:  IP,
+				Port:     serverPort,
+				Password: C.Config.UserId,
+			}
+		case "vless":
+			settings = OutboundSettings{
+				Address:    IP,
+				Port:       serverPort,
 				ID:         C.Config.UserId,
 				Encryption: "none",
-			}},
-		}}
-	default:
-		settings.VNext = []VNext{{
-			Address: IP,
-			Port:    serverPort,
-			Users: []User{{
-				ID: C.Config.UserId,
-			}},
-		}}
-		protocol = "vmess"
+			}
+		default:
+			settings = OutboundSettings{
+				Address: IP,
+				Port:    serverPort,
+				ID:      C.Config.UserId,
+			}
+			protocol = "vmess"
+		}
+	} else {
+		switch protocol {
+		case "trojan":
+			settings.Servers = []TrojanServer{{
+				Address:  IP,
+				Port:     serverPort,
+				Password: C.Config.UserId,
+			}}
+		case "vless":
+			settings.VNext = []VNext{{
+				Address: IP,
+				Port:    serverPort,
+				Users: []VLESSUser{{
+					ID:         C.Config.UserId,
+					Encryption: "none",
+				}},
+			}}
+		default:
+			settings.VNext = []VNext{{
+				Address: IP,
+				Port:    serverPort,
+				Users: []User{{
+					ID: C.Config.UserId,
+				}},
+			}}
+			protocol = "vmess"
+		}
 	}
 
 	config := Outbound{

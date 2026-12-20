@@ -52,6 +52,10 @@ return view.extend({
 		o.datatype = 'range(1,10)';
 		o.default = '1';
 
+		o = s.option(form.Flag, 'shuffle', _('Shuffle IP list'));
+		o.default = '1';
+		o.description = _('Randomize IP scan order across selected subnets so active ranges are tested sooner.');
+
 		o = s.option(form.Flag, 'fronting', _('Enable fronting test'));
 		o.default = '0';
 

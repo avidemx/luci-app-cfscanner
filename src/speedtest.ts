@@ -1,7 +1,42 @@
 import https from 'node:https';
+import net from 'node:net';
 import type { IncomingMessage } from 'node:http';
 
 const SPEED_HOST = 'speed.cloudflare.com';
+
+export function tcpReachabilityCheck(
+  ip: string,
+  port: number,
+  timeoutMs: number,
+  signal: AbortSignal
+): Promise<{ ok: boolean; reason?: string }> {
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve({ ok: false, reason: 'aborted' });
+      return;
+    }
+
+    let settled = false;
+    const socket = new net.Socket();
+
+    const finish = (ok: boolean, reason?: string) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      socket.destroy();
+      resolve({ ok, reason });
+    };
+
+    const onAbort = () => finish(false, 'aborted');
+    signal.addEventListener('abort', onAbort, { once: true });
+
+    socket.setTimeout(timeoutMs);
+    socket.once('connect', () => finish(true));
+    socket.once('timeout', () => finish(false, `TCP Connect Error port ${port} unreachable (timeout)`));
+    socket.once('error', (err) => finish(false, `TCP Connect Error port ${port} unreachable (${err.message})`));
+    socket.connect(port, ip);
+  });
+}
 
 function parseServerTimingSeconds(header: string | string[] | undefined): number {
   if (!header) return 0;

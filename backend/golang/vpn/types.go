@@ -112,15 +112,23 @@ type TrojanServer struct {
 }
 
 type OutboundSettings struct {
-	VNext   []VNext        `json:"vnext,omitempty"`
-	Servers []TrojanServer `json:"servers,omitempty"`
+	Address    string         `json:"address,omitempty"`
+	Port       int            `json:"port,omitempty"`
+	ID         string         `json:"id,omitempty"`
+	Encryption string         `json:"encryption,omitempty"`
+	Password   string         `json:"password,omitempty"`
+	VNext      []VNext        `json:"vnext,omitempty"`
+	Servers    []TrojanServer `json:"servers,omitempty"`
+}
+
+type WSHeaders struct {
+	Host string `json:"Host,omitempty"`
 }
 
 type WSSettings struct {
-	Headers struct {
-		Host string `json:"Host"`
-	} `json:"headers"`
-	Path string `json:"path"`
+	Host    string     `json:"host,omitempty"`
+	Headers *WSHeaders `json:"headers,omitempty"`
+	Path    string     `json:"path"`
 }
 
 type TLSSettings struct {

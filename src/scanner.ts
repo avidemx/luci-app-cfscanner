@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { iterateIps, mean, meanJitter, parseSubnetEntry, parseSubnetLines } from './ipUtils.js';
-import { downloadSpeedTest, frontingTest, uploadSpeedTest } from './speedtest.js';
+import { downloadSpeedTest, frontingTest, tcpReachabilityCheck, uploadSpeedTest } from './speedtest.js';
 import type {
   ActionResponse,
   CidrOption,
@@ -105,6 +105,7 @@ export class CFScannerService {
       selected_cloudfront_cidrs: initialFront,
       manual_subnets: '',
       tries: '1',
+      shuffle: '1',
       download_speed: '50',
       download_time: '2',
       download_latency: '3',
@@ -205,6 +206,7 @@ export class CFScannerService {
       manual_subnets: manualSubnets,
       threads: typeof input.threads === 'string' ? input.threads.trim() : String(input.threads ?? this.settings.threads),
       tries: typeof input.tries === 'string' ? input.tries.trim() : String(input.tries ?? this.settings.tries),
+      shuffle: input.shuffle === '0' ? '0' : input.shuffle === '1' ? '1' : this.settings.shuffle,
       fronting: input.fronting === '1' ? '1' : input.fronting === '0' ? '0' : this.settings.fronting,
       fronting_timeout:
         typeof input.fronting_timeout === 'string'
@@ -442,6 +444,7 @@ export class CFScannerService {
     this.appendLog(`Effective Upload Header Timeout : ${ulLatencySec + HTTP_SETUP_GRACE_MS / 1000}s`);
     this.appendLog(`Effective Upload Total Timeout : ${ulTimeSec + ulLatencySec + HTTP_SETUP_GRACE_MS / 1000}s`);
     this.appendLog(`Number of Tries : ${cfg.tries}`);
+    this.appendLog(`Shuffling : ${cfg.shuffle === '1'}`);
     this.appendLog(`Total Threads : ${cfg.threads}`);
     this.appendLog('-------------------------------------');
     this.appendLog(
@@ -491,7 +494,8 @@ export class CFScannerService {
     const maxUlTimeSec = Number(cfg.upload_time);
     const maxUlLatencySec = Number(cfg.upload_latency);
 
-    const ipGen = iterateIps(parsed);
+    const ipGen = iterateIps(parsed, cfg.shuffle === '1');
+    const portNum = Math.max(1, Math.min(65535, Number(cfg.port) || 443));
 
     const worker = async () => {
       while (!signal.aborted) {
@@ -500,6 +504,7 @@ export class CFScannerService {
         const ip = next.value;
 
         await this.scanSingleIp(ip, {
+          port: portNum,
           tries,
           doFronting,
           frontingTimeoutMs,
@@ -537,6 +542,7 @@ export class CFScannerService {
   private async scanSingleIp(
     ip: string,
     opts: {
+      port: number;
       tries: number;
       doFronting: boolean;
       frontingTimeoutMs: number;
@@ -550,6 +556,14 @@ export class CFScannerService {
       signal: AbortSignal;
     }
   ): Promise<void> {
+    const tcpTimeoutMs = Math.min(1500, Math.max(300, opts.frontingTimeoutMs));
+    const tcp = await tcpReachabilityCheck(ip, opts.port, tcpTimeoutMs, opts.signal);
+    if (opts.signal.aborted) return;
+    if (!tcp.ok) {
+      this.appendLog(`${formatTimestamp()} FAIL ${ip.padEnd(15)} ${tcp.reason ?? 'TCP Connect Error'}`);
+      return;
+    }
+
     const dlSpeeds: number[] = [];
     const dlLatenciesMs: number[] = [];
     const ulSpeeds: number[] = [];
