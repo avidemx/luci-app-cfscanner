@@ -16,9 +16,10 @@ jobs:
   build:
     name: OpenWrt ${{ matrix.release }} / ${{ matrix.arch }}
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 2
       matrix:
         include:
           - release: 24.10.8
@@ -86,8 +87,8 @@ jobs:
         run: |
           set -euo pipefail
           cd backend/golang
-          go mod tidy
-          GOOS=linux CGO_ENABLED=0 GOARCH="$GOARCH" GOARM="$GOARM" GOMIPS="$GOMIPS" \
+          go mod download
+          GOOS=linux CGO_ENABLED=0 GOARCH="$GOARCH" GOARM="$GOARM" GOMIPS="$GOMIPS" \\
             go build -trimpath -ldflags="-s -w -buildid=" -o ../../cfscanner/files/cfscanner .
 
       - name: Build OpenWrt packages
@@ -105,11 +106,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find bin/packages -type f -name "*.$EXPECTED_EXT" \
-            \( -name '*cfscanner*' -o -name '*luci-app-cfscanner*' \) \
-            -exec cp -v {} dist/ \;
+          find bin/packages -type f -name "*.$EXPECTED_EXT" \\
+            \\( -name '*cfscanner*' -o -name '*luci-app-cfscanner*' \\
+            -exec cp -v {} dist/ \\;
           test "$(find dist -maxdepth 1 -type f -name "*.$EXPECTED_EXT" | wc -l)" -ge 2
-          find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
+          find dist -maxdepth 1 -type f -printf '%f %s bytes\\n'
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
