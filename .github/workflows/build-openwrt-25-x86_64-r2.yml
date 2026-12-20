@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: cfscanner-openwrt25-x86_64-r2
+  group: luci-app-cfscanner-openwrt25-x86_64-r2
   cancel-in-progress: true
 
 jobs:
@@ -20,12 +20,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify package release
+      - name: Verify unified package release
         shell: bash
         run: |
           set -euo pipefail
-          grep -Eq '^PKG_RELEASE:=2$' cfscanner/Makefile
           grep -Eq '^PKG_RELEASE:=2$' luci-app-cfscanner/Makefile
+          ! grep -q 'LUCI_PKGARCH:=all' luci-app-cfscanner/Makefile
+          test ! -f cfscanner/Makefile
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -42,50 +43,40 @@ jobs:
           go mod download
           go test ./...
 
-      - name: Cross-compile CFScanner
+      - name: Cross-compile CFScanner into the LuCI package
         shell: bash
         run: |
           set -euo pipefail
           cd backend/golang
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin
           GOOS=linux CGO_ENABLED=0 GOARCH=amd64 \
             go build -trimpath -ldflags="-s -w -buildid=" \
-            -o ../../cfscanner/files/cfscanner .
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          file ../../luci-app-cfscanner/root/usr/bin/cfscanner
 
-      - name: Verify scanner binary
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s cfscanner/files/cfscanner
-          file cfscanner/files/cfscanner
-          chmod 755 cfscanner/files/cfscanner
-
-      - name: Build OpenWrt 25.12.6 packages
+      - name: Build unified OpenWrt 25.12.6 package
         uses: openwrt/gh-action-sdk@main
         env:
           ARCH: x86_64-25.12.6
           FEEDNAME: cfscanner
-          PACKAGES: cfscanner luci-app-cfscanner
+          PACKAGES: luci-app-cfscanner
           V: s
 
-      - name: Collect and verify r2 APK packages
+      - name: Collect and verify single r2 APK
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist
-          find bin/packages -type f -name '*.apk' \
-            \( -name 'cfscanner_*_x86_64.apk' -o -name 'luci-app-cfscanner_*_all.apk' \) \
+          find bin/packages -type f -name 'luci-app-cfscanner_*_x86_64.apk' \
             -exec cp -v {} dist/ \;
-
-          test -n "$(find dist -maxdepth 1 -type f -name 'cfscanner_*_x86_64.apk' -print -quit)"
-          test -n "$(find dist -maxdepth 1 -type f -name 'luci-app-cfscanner_*_all.apk' -print -quit)"
-
-          echo "Built r2 packages:"
+          test "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
           find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
 
-      - name: Upload r2 test artifacts
+      - name: Upload unified r2 APK
         uses: actions/upload-artifact@v4
         with:
-          name: cfscanner-r2-openwrt-25.12.6-x86_64
+          name: luci-app-cfscanner-r2-openwrt-25.12.6-x86_64
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 14
