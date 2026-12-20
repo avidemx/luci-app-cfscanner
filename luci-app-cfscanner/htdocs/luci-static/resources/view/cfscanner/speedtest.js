@@ -1,13 +1,44 @@
 'use strict';
 'require view';
 'require form';
+'require rpc';
+'require uci';
+'require ui';
+
+var callUciCommit = rpc.declare({
+	object: 'uci',
+	method: 'commit',
+	params: [ 'config' ]
+});
 
 return view.extend({
+	handleSaveApply: null,
+
+	handleSave: function() {
+		var map = this.map;
+		if (!map)
+			return Promise.resolve();
+
+		return map.save().then(function() {
+			return callUciCommit('cfscanner');
+		}).then(function() {
+			uci.unload('cfscanner');
+			return uci.load('cfscanner');
+		}).then(function() {
+			if (ui && ui.changes && typeof ui.changes.update === 'function')
+				ui.changes.update();
+			ui.addNotification(null, E('p', {}, _('Speed Test settings saved. Start a scan from the Dashboard tab.')), 'info');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {}, _('Unable to save Speed Test settings: ') + (err && err.message ? err.message : String(err))), 'error');
+		});
+	},
+
 	render: function() {
 		var m, s, o;
 
 		m = new form.Map('cfscanner', _('Speed Test'),
 			_('Configure scan parallelism, fronting test options, and download/upload speed test thresholds. Timeouts include both the allowed response latency and the configured transfer duration.'));
+		this.map = m;
 
 		s = m.section(form.NamedSection, 'main', 'cfscanner', _('Scan & Speed Settings'));
 		s.anonymous = true;

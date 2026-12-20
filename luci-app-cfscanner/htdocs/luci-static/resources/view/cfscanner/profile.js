@@ -2,6 +2,7 @@
 'require view';
 'require form';
 'require rpc';
+'require uci';
 'require ui';
 
 var callXrayStatus = rpc.declare({
@@ -16,12 +17,40 @@ var callXrayUpdate = rpc.declare({
 	expect: { '': {} }
 });
 
+var callUciCommit = rpc.declare({
+	object: 'uci',
+	method: 'commit',
+	params: [ 'config' ]
+});
+
 return view.extend({
+	handleSaveApply: null,
+
+	handleSave: function() {
+		var map = this.map;
+		if (!map)
+			return Promise.resolve();
+
+		return map.save().then(function() {
+			return callUciCommit('cfscanner');
+		}).then(function() {
+			uci.unload('cfscanner');
+			return uci.load('cfscanner');
+		}).then(function() {
+			if (ui && ui.changes && typeof ui.changes.update === 'function')
+				ui.changes.update();
+			ui.addNotification(null, E('p', {}, _('Profile saved. Start a scan from the Dashboard tab.')), 'info');
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {}, _('Unable to save Profile: ') + (err && err.message ? err.message : String(err))), 'error');
+		});
+	},
+
 	render: function() {
 		var m, s, o;
 
 		m = new form.Map('cfscanner', _('Profile'),
 			_('Configure your Xray WebSocket/TLS account endpoint and credential. External /usr/bin/xray is used when installed, with fallback to the embedded engine.'));
+		this.map = m;
 
 		s = m.section(form.NamedSection, 'main', 'cfscanner', _('Xray Account Configuration'));
 		s.anonymous = true;

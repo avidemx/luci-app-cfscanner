@@ -11,6 +11,12 @@ var callSubnets = rpc.declare({
 	expect: { '': {} }
 });
 
+var callUciCommit = rpc.declare({
+	object: 'uci',
+	method: 'commit',
+	params: [ 'config' ]
+});
+
 function parseLines(text) {
 	return String(text || '')
 		.split(/\r?\n/)
@@ -31,6 +37,8 @@ function estimateIps(entry) {
 }
 
 return view.extend({
+	handleSaveApply: null,
+	handleReset: null,
 	catalog: { cloudflare: [], cloudfront: [] },
 	selected: { cloudflare: {}, cloudfront: {} },
 	mode: 'cloudflare',
@@ -108,7 +116,7 @@ return view.extend({
 		}
 	},
 
-	handleSaveApply: function() {
+	handleSave: function() {
 		var manualEl = document.getElementById('cfscanner-manual-input');
 		this.manualText = manualEl ? manualEl.value.trim() : this.manualText;
 
@@ -116,15 +124,15 @@ return view.extend({
 		var frontSelected = Object.keys(this.selected.cloudfront);
 
 		if (this.mode === 'cloudflare' && cfSelected.length === 0) {
-			ui.addNotification(null, E('p', {}, _('Select at least 1 CIDR from the Cloudflare IP list.')));
+			ui.addNotification(null, E('p', {}, _('Select at least 1 CIDR from the Cloudflare IP list.')), 'error');
 			return Promise.resolve();
 		}
 		if (this.mode === 'cloudfront' && frontSelected.length === 0) {
-			ui.addNotification(null, E('p', {}, _('Select at least 1 CIDR from the CloudFront IP list.')));
+			ui.addNotification(null, E('p', {}, _('Select at least 1 CIDR from the CloudFront IP list.')), 'error');
 			return Promise.resolve();
 		}
 		if (this.mode === 'manual' && !this.manualText) {
-			ui.addNotification(null, E('p', {}, _('Enter at least 1 IP address or CIDR in Manual Input.')));
+			ui.addNotification(null, E('p', {}, _('Enter at least 1 IP address or CIDR in Manual Input.')), 'error');
 			return Promise.resolve();
 		}
 
@@ -146,14 +154,16 @@ return view.extend({
 			: (this.mode === 'cloudfront' ? frontSelected.length + ' CloudFront CIDRs' : 'Manual Input');
 
 		return uci.save().then(function() {
-			return uci.apply();
+			return callUciCommit('cfscanner');
 		}).then(function() {
 			uci.unload('cfscanner');
 			return uci.load('cfscanner');
 		}).then(function() {
-			ui.addNotification(null, E('p', {}, _('Subnet Source saved: ') + savedSummary + '.'));
+			if (ui && ui.changes && typeof ui.changes.update === 'function')
+				ui.changes.update();
+			ui.addNotification(null, E('p', {}, _('Subnet Source saved: ') + savedSummary + '. Start a scan from the Dashboard tab.'), 'info');
 		}).catch(function(err) {
-			ui.addNotification(null, E('p', {}, _('Unable to save Subnet Source: ') + err));
+			ui.addNotification(null, E('p', {}, _('Unable to save Subnet Source: ') + (err && err.message ? err.message : String(err))), 'error');
 		});
 	},
 
@@ -271,13 +281,6 @@ return view.extend({
 						'placeholder': '104.16.0.0/24\n172.64.0.0/24\n13.32.0.1'
 					}, this.manualText)
 				])
-			]),
-			E('div', { 'class': 'cbi-page-actions' }, [
-				E('button', {
-					'type': 'button',
-					'class': 'cbi-button cbi-button-apply',
-					'click': ui.createHandlerFn(this, 'handleSaveApply')
-				}, _('Save & Apply'))
 			])
 		]);
 
