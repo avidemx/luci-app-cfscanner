@@ -19,8 +19,9 @@ x86_64, aarch64_generic, aarch64_cortex-a53, arm_cortex-a7_neon-vfpv4 and
 mipsel_24kc. Each target is supported only after both the Go cross-build and
 OpenWrt SDK package build pass.
 
-Builds are manual only. Open **Actions → Build OpenWrt packages → Run workflow**
-when the source and UI are ready for a full architecture build.
+Builds are manual only. Use **Build OpenWrt 25 x86_64 (r2 test)** first to test
+OpenWrt 25.12.6 x86_64. After the r2 packages are validated on the router, use
+**Build OpenWrt packages** for the full architecture matrix.
 
 ## LuCI
 
