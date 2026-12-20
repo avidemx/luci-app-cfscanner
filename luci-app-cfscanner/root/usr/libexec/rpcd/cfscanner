@@ -4,10 +4,53 @@
 
 LOG_FILE=/var/log/cfscanner/scan.log
 RESULT_DIR=/var/lib/cfscanner/results
+PID_FILE=/var/run/cfscanner/cfscanner.pid
+
+scanner_pids() {
+	local proc pid exe pids=''
+
+	# Prefer the PID recorded by the launcher, but verify its executable.
+	if [ -r "$PID_FILE" ]; then
+		read pid < "$PID_FILE"
+		case "$pid" in
+			''|*[!0-9]*) ;;
+			*)
+				exe="$(readlink "/proc/$pid/exe" 2>/dev/null || true)"
+				case "$exe" in
+					/usr/bin/cfscanner|'/usr/bin/cfscanner (deleted)')
+						pids="$pid"
+						;;
+				esac
+				;;
+		esac
+	fi
+
+	# Also find scanners started before the PID-file launcher was installed.
+	if [ -z "$pids" ]; then
+		for proc in /proc/[0-9]*; do
+			[ -e "$proc/exe" ] || continue
+			exe="$(readlink "$proc/exe" 2>/dev/null || true)"
+			case "$exe" in
+				/usr/bin/cfscanner|'/usr/bin/cfscanner (deleted)')
+					pid="${proc#/proc/}"
+					pids="${pids:+$pids }$pid"
+					;;
+			esac
+		done
+	fi
+
+	printf '%s\n' "$pids"
+}
 
 emit_status() {
-	local running=0 successes=0 total=0
-	pidof cfscanner >/dev/null 2>&1 && running=1
+	local running=0 successes=0 total=0 pids=''
+	pids="$(scanner_pids)"
+	[ -n "$pids" ] && running=1
+
+	if [ "$running" = "0" ]; then
+		rm -f "$PID_FILE"
+	fi
+
 	if [ -r "$LOG_FILE" ]; then
 		successes="$(grep -c '\[OK\]' "$LOG_FILE" 2>/dev/null || true)"
 		total="$(sed -n 's/.*Starting to scan \([0-9][0-9]*\) IPs\..*/\1/p' "$LOG_FILE" | head -n 1)"
@@ -44,32 +87,38 @@ emit_results() {
 stop_scanner() {
 	local attempt=0 pids=''
 
-	/etc/init.d/cfscanner stop >/dev/null 2>&1
-
-	# Wait for procd's normal stop to finish before using a targeted fallback.
-	while [ "$attempt" -lt 40 ]; do
-		pids="$(pidof cfscanner 2>/dev/null || true)"
-		[ -z "$pids" ] && return 0
-		sleep 0.25
-		attempt=$((attempt + 1))
-	done
-
-	pids="$(pidof cfscanner 2>/dev/null || true)"
+	# Signal only the actual Go scanner executable, not rpcd or this helper.
+	pids="$(scanner_pids)"
 	[ -n "$pids" ] && kill -TERM $pids 2>/dev/null || true
 
 	attempt=0
-	while [ "$attempt" -lt 20 ]; do
-		pids="$(pidof cfscanner 2>/dev/null || true)"
-		[ -z "$pids" ] && return 0
+	while [ "$attempt" -lt 24 ]; do
+		pids="$(scanner_pids)"
+		[ -z "$pids" ] && break
 		sleep 0.25
 		attempt=$((attempt + 1))
 	done
 
-	pids="$(pidof cfscanner 2>/dev/null || true)"
-	[ -n "$pids" ] && kill -KILL $pids 2>/dev/null || true
-	sleep 0.2
-	pids="$(pidof cfscanner 2>/dev/null || true)"
-	[ -z "$pids" ]
+	pids="$(scanner_pids)"
+	if [ -n "$pids" ]; then
+		kill -KILL $pids 2>/dev/null || true
+		attempt=0
+		while [ "$attempt" -lt 8 ]; do
+			pids="$(scanner_pids)"
+			[ -z "$pids" ] && break
+			sleep 0.25
+			attempt=$((attempt + 1))
+		done
+	fi
+
+	pids="$(scanner_pids)"
+	[ -z "$pids" ] || return 1
+
+	rm -f "$PID_FILE"
+
+	# The scanner is already gone; let procd discard its instance asynchronously.
+	(/etc/init.d/cfscanner stop >/dev/null 2>&1) </dev/null >/dev/null 2>&1 &
+	return 0
 }
 
 emit_action() {
@@ -96,7 +145,7 @@ emit_stop() {
 	fi
 	json_init
 	json_add_boolean ok "$ok"
-	json_add_string message "${message:-Scanner stopped}"
+	json_add_string message "$message"
 	json_dump
 }
 
