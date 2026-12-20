@@ -34,8 +34,15 @@ var callStop = rpc.declare({
 	expect: { '': {} }
 });
 
+var callClearLogs = rpc.declare({
+	object: 'cfscanner',
+	method: 'clear_logs',
+	expect: { '': {} }
+});
+
 return view.extend({
 	busy: false,
+	logBusy: false,
 
 	load: function() {
 		return Promise.all([ callStatus(), callResults(), callLogs() ]);
@@ -46,6 +53,7 @@ return view.extend({
 		var results = data[1] || {};
 		var logs = data[2] || {};
 		var toggle = document.getElementById('cfscanner-toggle');
+		var clearLogs = document.getElementById('cfscanner-clear-logs');
 
 		dom.content(document.getElementById('cfscanner-state'),
 			status.running ? _('Running') : _('Stopped'));
@@ -65,11 +73,32 @@ return view.extend({
 				'cbi-button cbi-button-positive';
 			toggle.disabled = this.busy;
 		}
+
+		if (clearLogs)
+			clearLogs.disabled = this.logBusy;
 	},
 
 	refresh: function() {
 		return Promise.all([ callStatus(), callResults(), callLogs() ])
 			.then(this.updatePanels.bind(this));
+	},
+
+	waitForState: function(expectedRunning, remaining) {
+		return callStatus().then(function(status) {
+			if (!!(status && status.running) === expectedRunning)
+				return status;
+
+			if (remaining <= 0)
+				throw new Error(expectedRunning ?
+					_('Scanner did not enter the running state') :
+					_('Scanner process is still running'));
+
+			return new Promise(function(resolve) {
+				window.setTimeout(resolve, 250);
+			}).then(function() {
+				return this.waitForState(expectedRunning, remaining - 1);
+			}.bind(this));
+		}.bind(this));
 	},
 
 	handleToggle: function() {
@@ -83,21 +112,49 @@ return view.extend({
 			toggle.disabled = true;
 
 		return callStatus().then(function(status) {
-			var action = status && status.running ? callStop : callStart;
+			var shouldRun = !(status && status.running);
+			var action = shouldRun ? callStart : callStop;
 
 			return action().then(function(reply) {
 				if (!reply || !reply.ok)
 					throw new Error(reply && reply.message ?
 						reply.message : _('The service request was rejected'));
 
+				return this.waitForState(shouldRun, 40);
+			}.bind(this)).then(function() {
 				ui.addNotification(null, E('p', {},
-					reply.message || _('Scanner state changed')));
+					shouldRun ? _('Scanner started') : _('Scanner stopped')));
 			});
 		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
 				_('Unable to change scanner state: ') + err));
 		}).then(function() {
 			this.busy = false;
+			return this.refresh();
+		}.bind(this));
+	},
+
+	handleClearLogs: function() {
+		if (this.logBusy)
+			return Promise.resolve();
+
+		this.logBusy = true;
+		var button = document.getElementById('cfscanner-clear-logs');
+		if (button)
+			button.disabled = true;
+
+		return callClearLogs().then(function(reply) {
+			if (!reply || !reply.ok)
+				throw new Error(reply && reply.message ?
+					reply.message : _('Unable to clear the log file'));
+
+			ui.addNotification(null, E('p', {},
+				reply.message || _('Recent logs cleared')));
+		}).catch(function(err) {
+			ui.addNotification(null, E('p', {},
+				_('Unable to clear recent logs: ') + err));
+		}).then(function() {
+			this.logBusy = false;
 			return this.refresh();
 		}.bind(this));
 	},
@@ -109,12 +166,6 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'class': 'cbi-section' }, [
-				E('div', { 'class': 'cbi-page-actions' }, [
-					E('a', {
-						'class': 'cbi-button',
-						'href': L.url('admin/network/cfscanner/settings')
-					}, _('Settings'))
-				]),
 				E('h2', {}, _('Cloudflare Scanner')),
 				E('p', { 'class': 'alert-message notice' },
 					_('Scan Cloudflare edge IPs through a VMess, Trojan or VLESS WebSocket/TLS endpoint. Configure the connection before starting.')),
@@ -159,7 +210,17 @@ return view.extend({
 				}, results.content || _('No completed scan result yet.'))
 			]),
 			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Recent Logs')),
+				E('div', {
+					'style': 'display:flex; align-items:center; justify-content:space-between; gap:1rem;'
+				}, [
+					E('h3', {}, _('Recent Logs')),
+					E('button', {
+						'id': 'cfscanner-clear-logs',
+						'class': 'cbi-button',
+						'disabled': this.logBusy,
+						'click': ui.createHandlerFn(this, 'handleClearLogs')
+					}, _('Clear Logs'))
+				]),
 				E('pre', {
 					'id': 'cfscanner-logs',
 					'style': 'max-height: 24rem; overflow: auto; white-space: pre-wrap;'
