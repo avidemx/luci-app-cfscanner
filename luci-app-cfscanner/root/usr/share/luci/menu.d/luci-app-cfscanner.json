@@ -1,0 +1,56 @@
+{
+	"admin/services/cfscanner": {
+		"title": "CFScanner",
+		"order": 90,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-cfscanner" ]
+		}
+	},
+	"admin/services/cfscanner/main": {
+		"title": "Dashboard",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "cfscanner/index"
+		},
+		"depends": {
+			"acl": [ "luci-app-cfscanner" ]
+		}
+	},
+	"admin/services/cfscanner/profile": {
+		"title": "Profile",
+		"order": 2,
+		"action": {
+			"type": "view",
+			"path": "cfscanner/profile"
+		},
+		"depends": {
+			"acl": [ "luci-app-cfscanner" ]
+		}
+	},
+	"admin/services/cfscanner/subnets": {
+		"title": "Subnet Source",
+		"order": 3,
+		"action": {
+			"type": "view",
+			"path": "cfscanner/subnets"
+		},
+		"depends": {
+			"acl": [ "luci-app-cfscanner" ]
+		}
+	},
+	"admin/services/cfscanner/speedtest": {
+		"title": "Speed Test",
+		"order": 4,
+		"action": {
+			"type": "view",
+			"path": "cfscanner/speedtest"
+		},
+		"depends": {
+			"acl": [ "luci-app-cfscanner" ]
+		}
+	}
+}
