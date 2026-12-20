@@ -24,8 +24,72 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          grep -Eq '^PKG_RELEASE:=2$' cfscanner/Makefile
-          grep -Eq '^PKG_RELEASE:=2$' luci-app-cfscanner/Makefile
+          grep -Eq '^PKG_RELEASE:=2
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.20.14'
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Test Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod download
+          go test ./...
+
+      - name: Cross-compile CFScanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin
+          GOOS=linux CGO_ENABLED=0 GOARCH=amd64 \
+            go build -trimpath -ldflags="-s -w -buildid=" \
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+
+      - name: Verify scanner binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s luci-app-cfscanner/root/usr/bin/cfscanner
+          file luci-app-cfscanner/root/usr/bin/cfscanner
+          chmod 755 luci-app-cfscanner/root/usr/bin/cfscanner
+
+      - name: Build OpenWrt 25.12.6 packages
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: x86_64-25.12.6
+          FEEDNAME: cfscanner
+          PACKAGES: luci-app-cfscanner
+          V: s
+
+      - name: Collect and verify r2 APK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find bin/packages -type f -name 'luci-app-cfscanner_*_x86_64.apk' \
+            -exec cp -v {} dist/ \;
+
+          test -n "$(find dist -maxdepth 1 -type f -name 'luci-app-cfscanner_*_x86_64.apk' -print -quit)"
+          test "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
+
+          echo "Built r2 packages:"
+          find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
+
+      - name: Upload r2 test artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-cfscanner-r2-openwrt-25.12.6-x86_64
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+ luci-app-cfscanner/Makefile
+          test ! -f cfscanner/Makefile
 
       - name: Set up Go
         uses: actions/setup-go@v5
