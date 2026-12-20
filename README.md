@@ -3,9 +3,9 @@
 Native LuCI interface and OpenWrt service integration for
 [MortezaBashsiz/CFScanner](https://github.com/MortezaBashsiz/CFScanner).
 
-- `cfscanner`: architecture-specific Go scanner engine with embedded Xray-core.
-- `luci-app-cfscanner`: architecture-independent native LuCI interface, rpcd ACL,
-  UCI settings and procd service.
+- `luci-app-cfscanner`: the single architecture-specific OpenWrt package containing
+  the Go/Xray scanner executable, Cloudflare subnet list, native LuCI interface,
+  rpcd ACL, UCI defaults and procd service.
 
 The scanner supports VMess, Trojan and VLESS over WebSocket/TLS. Configure your
 own endpoint and credential before starting a scan: VMess/VLESS use a UUID,
@@ -16,17 +16,21 @@ while Trojan uses its password. No demo credentials are bundled.
 The manual GitHub Actions workflow produces both package formats using matching
 SDKs: OpenWrt 24.10.8 (`.ipk`) and OpenWrt 25.12.6 (`.apk`). Target architectures:
 x86_64, aarch64_generic, aarch64_cortex-a53, arm_cortex-a7_neon-vfpv4 and
-mipsel_24kc. Each target is supported only after both the Go cross-build and
-OpenWrt SDK package build pass.
+mipsel_24kc. Each target produces one architecture-specific `luci-app-cfscanner` package. The
+workflow cross-compiles the Go/Xray engine for the target and embeds it directly
+in that LuCI package before running the OpenWrt SDK build.
 
 Builds are manual only. Use **Build OpenWrt 25 x86_64 (r2 test)** first to test
-OpenWrt 25.12.6 x86_64. After the r2 packages are validated on the router, use
-**Build OpenWrt packages** for the full architecture matrix.
+OpenWrt 25.12.6 x86_64. It produces one `luci-app-cfscanner` APK containing both
+the LuCI application and its scanner engine. After the r2 package is validated
+on the router, use **Build OpenWrt packages** for the full architecture matrix.
 
 ## LuCI
 
 Open **Services → CFScanner → Dashboard** to start/stop scans, view the process
-state, sorted results and recent logs. Dashboard log, status and result polling
+state, sorted results and recent logs. The scanner engine and LuCI interface are
+installed together as one package; there is no separate `cfscanner` package or
+`+cfscanner` dependency. Dashboard log, status and result polling
 starts after the view is mounted and updates automatically every second while
 the page is open. The single Start/Stop button
 keeps a fixed position. **Clear Logs** beside Recent Logs empties the current
