@@ -25,8 +25,9 @@ when the source and UI are ready for a full architecture build.
 ## LuCI
 
 Open **Services → CFScanner → Dashboard** to start/stop scans, view the process
-state, sorted results and recent logs. Dashboard logs, status and results update
-automatically every second while the page is open. The single Start/Stop button
+state, sorted results and recent logs. Dashboard log, status and result polling
+starts after the view is mounted and updates automatically every second while
+the page is open. The single Start/Stop button
 keeps a fixed position. **Clear Logs** beside Recent Logs empties the current
 scanner log. **CFScanner → Settings** contains Connection, Scan Settings and
 Speed Tests tabs; the Settings form uses the built-in LuCI Save/Save & Apply
@@ -63,11 +64,15 @@ They remain at `/usr/libexec/rpcd/cfscanner` and `/usr/bin/cfscanner-run`.
 Do not overwrite an existing `/etc/config/cfscanner` during a UI-only update,
 or saved credentials and settings may be lost.
 
-**Important — Go binary version:** the source code passes a download HTTP timeout
-of `MaxDlTime + MaxDlLatency` (5 seconds with the example settings of 2 + 3),
-so the client is not cut off at the latency limit before the transfer window.
-That source change only takes effect after rebuilding and installing the
-architecture-specific `/usr/bin/cfscanner` executable. Copying LuCI files or Go
+**Important — Go binary version:** speed-test HTTP requests now use a separate
+response-header timeout and total request deadline. A five-second network setup
+grace is added to both budgets. With the example limits of 3 seconds maximum
+latency and 2 seconds transfer time, the header deadline is 8 seconds and the
+total request deadline is 10 seconds. This grace does not relax the configured
+3-second latency acceptance threshold; candidates that exceed it still fail.
+The changed timeout logic and its startup diagnostics take effect only after
+rebuilding and installing the architecture-specific `/usr/bin/cfscanner`
+executable. Copying LuCI files or Go
 source does not update an already-installed binary. The latest Go source also
 prints only whether a credential is configured; older binaries may still print
 the actual UUID in their startup configuration. Rotate any credential exposed
