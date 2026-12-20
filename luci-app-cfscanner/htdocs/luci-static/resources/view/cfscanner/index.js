@@ -41,6 +41,13 @@ var callClearLogs = rpc.declare({
 	expect: { '': {} }
 });
 
+function stripAnsi(text) {
+	return String(text || '')
+		.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+		.replace(/\x1b/g, '')
+		.replace(/\r/g, '');
+}
+
 return view.extend({
 	busy: false,
 	logBusy: false,
@@ -91,7 +98,7 @@ return view.extend({
 			String(status.total || 0));
 		dom.content(document.getElementById('cfscanner-results'),
 			results.content || _('No completed scan result yet.'));
-		dom.content(logPanel, logs.content || _('No log output yet.'));
+		dom.content(logPanel, stripAnsi(logs.content) || _('No log output yet.'));
 
 		if (logPanel && followLogs)
 			logPanel.scrollTop = logPanel.scrollHeight;
@@ -130,7 +137,7 @@ return view.extend({
 
 			var follow = !self.logsInitialized ||
 				panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 40;
-			dom.content(panel, logs.content || _('No log output yet.'));
+			dom.content(panel, stripAnsi(logs.content) || _('No log output yet.'));
 			if (follow)
 				panel.scrollTop = panel.scrollHeight;
 			self.logsInitialized = true;
@@ -166,30 +173,32 @@ return view.extend({
 	},
 
 	startLiveUpdates: function() {
-		if (this.livePoll)
-			poll.remove(this.livePoll);
+		var self = this;
 
-		this.livePoll = function() {
+		if (self.livePoll)
+			poll.remove(self.livePoll);
+
+		self.livePoll = function() {
 			if (!document.getElementById('cfscanner-logs')) {
-				poll.remove(this.livePoll);
-				this.livePoll = null;
+				poll.remove(self.livePoll);
+				self.livePoll = null;
 				return Promise.resolve();
 			}
 
-			if (this.liveBusy || this.busy || this.logBusy)
+			if (self.liveBusy || self.busy || self.logBusy)
 				return Promise.resolve();
 
-			this.liveBusy = true;
-			return this.refreshLive().then(function() {
-				this.liveBusy = false;
+			self.liveBusy = true;
+			return self.refreshLive().then(function() {
+				self.liveBusy = false;
 			}, function(err) {
-				this.liveBusy = false;
+				self.liveBusy = false;
 				if (window.console && console.warn)
 					console.warn('CFScanner live polling failed:', err);
-			}.bind(this));
-		}.bind(this);
+			});
+		};
 
-		poll.add(this.livePoll, 1);
+		poll.add(self.livePoll, 1);
 	},
 
 	waitForState: function(expectedRunning, remaining) {
@@ -347,7 +356,7 @@ return view.extend({
 				E('pre', {
 					'id': 'cfscanner-logs',
 					'style': 'max-height: 24rem; overflow: auto; white-space: pre-wrap;'
-				}, logs.content || _('No log output yet.'))
+				}, stripAnsi(logs.content) || _('No log output yet.'))
 			])
 		]);
 

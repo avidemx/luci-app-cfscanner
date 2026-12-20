@@ -116,12 +116,20 @@ start_service() {
 	case "$subnet_source_mode" in
 		cloudflare)
 			config_list_foreach main selected_cloudflare_cidrs append_selected_cidr
+			if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
+				config_get selected_raw main selected_cloudflare_cidrs ''
+				[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+			fi
 			if [ ! -s "$ACTIVE_SUBNETS.tmp" ] && [ -r /usr/share/cfscanner/cf.local.iplist ]; then
 				cat /usr/share/cfscanner/cf.local.iplist > "$ACTIVE_SUBNETS.tmp"
 			fi
 			;;
 		cloudfront)
 			config_list_foreach main selected_cloudfront_cidrs append_selected_cidr
+			if [ ! -s "$ACTIVE_SUBNETS.tmp" ]; then
+				config_get selected_raw main selected_cloudfront_cidrs ''
+				[ -n "$selected_raw" ] && printf '%s\n' "$selected_raw" | tr ',\r ' '\n' | sed '/^[[:space:]]*$/d' > "$ACTIVE_SUBNETS.tmp"
+			fi
 			if [ ! -s "$ACTIVE_SUBNETS.tmp" ] && [ -r /usr/share/cfscanner/cloudfront.local.iplist ]; then
 				cat /usr/share/cfscanner/cloudfront.local.iplist > "$ACTIVE_SUBNETS.tmp"
 			fi
@@ -145,6 +153,7 @@ start_service() {
 	fi
 	mv "$ACTIVE_SUBNETS.tmp" "$ACTIVE_SUBNETS" || return 1
 	subnets="$ACTIVE_SUBNETS"
+	ACTIVE_COUNT="$(wc -l < "$ACTIVE_SUBNETS" | tr -d '[:space:]')"
 
 	. /usr/share/libubox/jshn.sh
 	json_init
@@ -159,7 +168,7 @@ start_service() {
 	json_add_string path "$path"
 	json_dump > "$RUN_DIR/config.json.tmp" || return 1
 	mv "$RUN_DIR/config.json.tmp" "$RUN_DIR/config.json" || return 1
-	: > "$LOG_FILE"
+	printf 'Active subnet source: %s (%s CIDR/IP entries)\n' "$subnet_source_mode" "$ACTIVE_COUNT" > "$LOG_FILE"
 
 	procd_open_instance
 	procd_set_param command /usr/bin/cfscanner-run \

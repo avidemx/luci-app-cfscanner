@@ -9,6 +9,13 @@
     logsInitialized: false
   };
 
+  function stripAnsi(text) {
+    return String(text || '')
+      .replace(/\x1b\[[0-9;]*[A-Za-z]/g, '')
+      .replace(/\x1b/g, '')
+      .replace(/\r/g, '');
+  }
+
   function fetchJson(url, options) {
     return fetch(url, options).then(function (res) {
       if (!res.ok) {
@@ -104,7 +111,7 @@
     if (totalEl) totalEl.textContent = String(status.total || 0);
     if (resultsEl) resultsEl.textContent = results.content || 'No completed scan result yet.';
     if (logPanel) {
-      logPanel.textContent = logs.content || 'No log output yet.';
+      logPanel.textContent = stripAnsi(logs.content) || 'No log output yet.';
       if (followLogs) {
         logPanel.scrollTop = logPanel.scrollHeight;
       }
@@ -139,7 +146,7 @@
         if (!panel) return;
         var follow = !state.logsInitialized ||
           panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 40;
-        panel.textContent = logs.content || 'No log output yet.';
+        panel.textContent = stripAnsi(logs.content) || 'No log output yet.';
         if (follow) {
           panel.scrollTop = panel.scrollHeight;
         }

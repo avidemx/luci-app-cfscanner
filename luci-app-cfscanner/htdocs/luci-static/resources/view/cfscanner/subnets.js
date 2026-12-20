@@ -129,8 +129,16 @@ return view.extend({
 		}
 
 		uci.set('cfscanner', 'main', 'subnet_source_mode', this.mode);
-		uci.set('cfscanner', 'main', 'selected_cloudflare_cidrs', cfSelected);
-		uci.set('cfscanner', 'main', 'selected_cloudfront_cidrs', frontSelected);
+		if (cfSelected.length)
+			uci.set('cfscanner', 'main', 'selected_cloudflare_cidrs', cfSelected.join(','));
+		else
+			uci.unset('cfscanner', 'main', 'selected_cloudflare_cidrs');
+
+		if (frontSelected.length)
+			uci.set('cfscanner', 'main', 'selected_cloudfront_cidrs', frontSelected.join(','));
+		else
+			uci.unset('cfscanner', 'main', 'selected_cloudfront_cidrs');
+
 		uci.set('cfscanner', 'main', 'manual_subnets', this.manualText);
 
 		return uci.save().then(function() {
@@ -151,17 +159,25 @@ return view.extend({
 		this.mode = uci.get('cfscanner', 'main', 'subnet_source_mode') || 'cloudflare';
 		this.manualText = uci.get('cfscanner', 'main', 'manual_subnets') || '';
 
-		var savedCf = uci.get('cfscanner', 'main', 'selected_cloudflare_cidrs');
-		var savedFront = uci.get('cfscanner', 'main', 'selected_cloudfront_cidrs');
+		var toList = function(val) {
+			if (Array.isArray(val))
+				return val.map(function(v) { return String(v).trim(); }).filter(Boolean);
+			if (typeof val === 'string' && val.trim())
+				return val.split(/[\s,]+/).map(function(v) { return v.trim(); }).filter(Boolean);
+			return [];
+		};
+
+		var savedCf = toList(uci.get('cfscanner', 'main', 'selected_cloudflare_cidrs'));
+		var savedFront = toList(uci.get('cfscanner', 'main', 'selected_cloudfront_cidrs'));
 
 		this.selected.cloudflare = {};
 		this.selected.cloudfront = {};
 
-		(Array.isArray(savedCf) && savedCf.length ? savedCf : this.catalog.cloudflare).forEach(function(cidr) {
+		(savedCf.length ? savedCf : this.catalog.cloudflare).forEach(function(cidr) {
 			if (self.catalog.cloudflare.indexOf(cidr) !== -1)
 				self.selected.cloudflare[cidr] = true;
 		});
-		(Array.isArray(savedFront) && savedFront.length ? savedFront : this.catalog.cloudfront).forEach(function(cidr) {
+		(savedFront.length ? savedFront : this.catalog.cloudfront).forEach(function(cidr) {
 			if (self.catalog.cloudfront.indexOf(cidr) !== -1)
 				self.selected.cloudfront[cidr] = true;
 		});

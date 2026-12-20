@@ -68,8 +68,9 @@ emit_status() {
 }
 
 emit_logs() {
-	local content=''
-	[ -r "$LOG_FILE" ] && content="$(tail -n 150 "$LOG_FILE")"
+	local content='' esc=''
+	esc="$(printf '\033')"
+	[ -r "$LOG_FILE" ] && content="$(tail -n 150 "$LOG_FILE" | tr -d '\r' | sed "s/${esc}\[[0-9;]*[A-Za-z]//g")"
 	json_init
 	json_add_string content "$content"
 	json_dump

@@ -26,8 +26,8 @@ func UploadSpeedTest(nBytes int, proxies map[string]string, headerTimeout, total
 	}
 
 	transport := &http.Transport{
-		Proxy: http.ProxyURL(proxy),
-		TLSHandshakeTimeout: 5 * time.Second,
+		Proxy:                 http.ProxyURL(proxy),
+		TLSHandshakeTimeout:   headerTimeout,
 		ResponseHeaderTimeout: headerTimeout,
 	}
 	client := &http.Client{

@@ -5,7 +5,6 @@ import (
 	"CFScanner/utils"
 	"encoding/json"
 	"fmt"
-	"github.com/xtls/xray-core/common/uuid"
 	"log"
 	"os"
 	"strconv"
@@ -50,13 +49,7 @@ func createInbound() []Inbound {
 
 func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 	serverPort, _ := strconv.Atoi(C.Config.AddressPort)
-	streamUUID := uuid.New()
-
-	hostParts := strings.SplitN(C.Config.WsHeaderHost, ".", 2)
 	serverName := C.Config.WsHeaderHost
-	if len(hostParts) == 2 && hostParts[1] != "" {
-		serverName = fmt.Sprintf("%s.%s", streamUUID.String(), hostParts[1])
-	}
 
 	streamSettings := StreamSettings{
 		Network:  "ws",
@@ -70,8 +63,7 @@ func createOutbound(C *configuration.Configuration, IP string) []Outbound {
 			Path: C.Config.WsHeaderPath,
 		},
 		TLSSettings: TLSSettings{
-			ServerName:    serverName,
-			AllowInsecure: false,
+			ServerName: serverName,
 		},
 	}
 
@@ -122,7 +114,6 @@ func XRayConfig(IP string, testConfig *configuration.Configuration) string {
 		},
 		Inbounds:  createInbound(),
 		Outbounds: createOutbound(testConfig, IP),
-		Other:     struct{}{},
 	}
 
 	configByte, err := json.Marshal(config)

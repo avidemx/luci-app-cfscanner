@@ -90,7 +90,7 @@ type WSSettings struct {
 
 type TLSSettings struct {
 	ServerName    string `json:"serverName"`
-	AllowInsecure bool   `json:"allowInsecure"`
+	AllowInsecure bool   `json:"allowInsecure,omitempty"`
 }
 
 type StreamSettings struct {
@@ -110,5 +110,5 @@ type XRay struct {
 	Log       Log        `json:"log"`
 	Inbounds  []Inbound  `json:"inbounds"`
 	Outbounds []Outbound `json:"outbounds"`
-	Other     struct{}   `json:"other"`
+	Other     *struct{}  `json:"other,omitempty"`
 }
