@@ -1,5 +1,0 @@
-{
-  "name": "luci-app-cfscanner",
-  "description": "Web-based Cloudflare edge IP scanner modeled after OpenWrt LuCI integration.",
-  "requestFramePermissions": []
-}
