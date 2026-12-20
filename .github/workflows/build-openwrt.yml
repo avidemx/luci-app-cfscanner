@@ -76,7 +76,15 @@ jobs:
           cache: true
           cache-dependency-path: backend/golang/go.sum
 
-      - name: Cross-compile CFScanner
+      - name: Test Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod download
+          go test ./...
+
+      - name: Cross-compile CFScanner into the LuCI package
         shell: bash
         env:
           GOARCH: ${{ matrix.goarch }}
@@ -85,12 +93,14 @@ jobs:
         run: |
           set -euo pipefail
           cd backend/golang
-          go mod download
           mkdir -p ../../luci-app-cfscanner/root/usr/bin
           GOOS=linux CGO_ENABLED=0 GOARCH="$GOARCH" GOARM="$GOARM" GOMIPS="$GOMIPS" \
-            go build -trimpath -ldflags="-s -w -buildid=" -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+            go build -trimpath -ldflags="-s -w -buildid=" \
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          file ../../luci-app-cfscanner/root/usr/bin/cfscanner
 
-      - name: Build OpenWrt packages
+      - name: Build the unified LuCI package
         uses: openwrt/gh-action-sdk@main
         env:
           ARCH: ${{ matrix.arch }}-${{ matrix.release }}
@@ -98,7 +108,7 @@ jobs:
           PACKAGES: luci-app-cfscanner
           V: s
 
-      - name: Collect and verify packages
+      - name: Collect and verify the single package
         shell: bash
         env:
           EXPECTED_EXT: ${{ matrix.extension }}
@@ -110,7 +120,7 @@ jobs:
           test "$(find dist -maxdepth 1 -type f -name "*.$EXPECTED_EXT" | wc -l)" -eq 1
           find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
 
-      - name: Upload packages
+      - name: Upload unified package
         uses: actions/upload-artifact@v4
         with:
           name: luci-app-cfscanner-${{ matrix.release }}-${{ matrix.arch }}
