@@ -3,6 +3,7 @@
 'require rpc';
 'require ui';
 'require dom';
+'require poll';
 
 var callStatus = rpc.declare({
 	object: 'cfscanner',
@@ -43,6 +44,9 @@ var callClearLogs = rpc.declare({
 return view.extend({
 	busy: false,
 	logBusy: false,
+	liveBusy: false,
+	livePoll: null,
+	logsInitialized: false,
 
 	load: function() {
 		return Promise.all([ callStatus(), callResults(), callLogs() ]);
@@ -71,6 +75,13 @@ return view.extend({
 		var logs = data[2] || {};
 		var toggle = document.getElementById('cfscanner-toggle');
 		var clearLogs = document.getElementById('cfscanner-clear-logs');
+		var logPanel = document.getElementById('cfscanner-logs');
+		var followLogs = !this.logsInitialized;
+
+		if (logPanel && this.logsInitialized) {
+			followLogs = logPanel.scrollTop + logPanel.clientHeight >=
+				logPanel.scrollHeight - 40;
+		}
 
 		dom.content(document.getElementById('cfscanner-state'),
 			status.running ? _('Running') : _('Stopped'));
@@ -80,15 +91,19 @@ return view.extend({
 			String(status.total || 0));
 		dom.content(document.getElementById('cfscanner-results'),
 			results.content || _('No completed scan result yet.'));
-		dom.content(document.getElementById('cfscanner-logs'),
-			logs.content || _('No log output yet.'));
+		dom.content(logPanel, logs.content || _('No log output yet.'));
+
+		if (logPanel && followLogs)
+			logPanel.scrollTop = logPanel.scrollHeight;
+		this.logsInitialized = true;
 
 		if (toggle) {
 			dom.content(toggle, this.busy ? _('Please wait...') :
 				(status.running ? _('Stop Scan') : _('Start Scan')));
-			toggle.className = status.running ?
-				'cbi-button cbi-button-negative' :
-				'cbi-button cbi-button-positive';
+			toggle.className = 'cbi-button';
+			toggle.style.cssFloat = 'none';
+			toggle.style.position = 'static';
+			toggle.style.margin = '0';
 			toggle.disabled = this.busy;
 		}
 
@@ -99,6 +114,31 @@ return view.extend({
 	refresh: function() {
 		return Promise.all([ callStatus(), callResults(), callLogs() ])
 			.then(this.updatePanels.bind(this));
+	},
+
+	startLiveUpdates: function() {
+		if (this.livePoll)
+			poll.remove(this.livePoll);
+
+		this.livePoll = function() {
+			if (!document.getElementById('cfscanner-logs')) {
+				poll.remove(this.livePoll);
+				this.livePoll = null;
+				return Promise.resolve();
+			}
+
+			if (this.liveBusy || this.busy || this.logBusy)
+				return Promise.resolve();
+
+			this.liveBusy = true;
+			return this.refresh().then(function() {
+				this.liveBusy = false;
+			}.bind(this), function() {
+				this.liveBusy = false;
+			});
+		}.bind(this);
+
+		poll.add(this.livePoll, 1);
 	},
 
 	waitForState: function(expectedRunning, remaining) {
@@ -128,7 +168,6 @@ return view.extend({
 			return Promise.resolve();
 
 		this.busy = true;
-
 		var toggle = document.getElementById('cfscanner-toggle');
 		if (toggle) {
 			toggle.disabled = true;
@@ -144,7 +183,7 @@ return view.extend({
 			var action = shouldRun ? callStart : callStop;
 			var actionMessage = shouldRun ?
 				_('Timed out while starting the scanner') :
-				_('Stop request timed out; refresh status and try again');
+				_('Stop request timed out; try again');
 
 			return this.withTimeout(action(), 15000, actionMessage)
 				.then(function(reply) {
@@ -162,10 +201,6 @@ return view.extend({
 				_('Unable to change scanner state: ') + err));
 		}).then(function() {
 			this.busy = false;
-			var button = document.getElementById('cfscanner-toggle');
-			if (button)
-				button.disabled = false;
-
 			return this.refresh().catch(function(err) {
 				ui.addNotification(null, E('p', {},
 					_('Unable to refresh scanner status: ') + err));
@@ -187,17 +222,14 @@ return view.extend({
 				throw new Error(reply && reply.message ?
 					reply.message : _('Unable to clear the log file'));
 
+			this.logsInitialized = false;
 			ui.addNotification(null, E('p', {},
 				reply.message || _('Recent logs cleared')));
-		}).catch(function(err) {
+		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
 				_('Unable to clear recent logs: ') + err));
 		}).then(function() {
 			this.logBusy = false;
-			var clearButton = document.getElementById('cfscanner-clear-logs');
-			if (clearButton)
-				clearButton.disabled = false;
-
 			return this.refresh();
 		}.bind(this));
 	},
@@ -206,8 +238,7 @@ return view.extend({
 		var status = data[0] || {};
 		var results = data[1] || {};
 		var logs = data[2] || {};
-
-		return E('div', { 'class': 'cbi-map' }, [
+		var root = E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'class': 'cbi-section' }, [
 				E('h2', {}, _('Cloudflare Scanner')),
 				E('p', { 'class': 'alert-message notice' },
@@ -230,19 +261,17 @@ return view.extend({
 							String(status.total || 0))
 					])
 				]),
-				E('div', { 'class': 'cbi-page-actions' }, [
+				E('div', {
+					'class': 'cfscanner-actions',
+					'style': 'display:flex;align-items:center;justify-content:flex-start;width:100%;'
+				}, [
 					E('button', {
 						'id': 'cfscanner-toggle',
-						'class': status.running ?
-							'cbi-button cbi-button-negative' :
-							'cbi-button cbi-button-positive',
+						'class': 'cbi-button',
+						'style': 'float:none;position:static;margin:0;',
 						'disabled': this.busy,
 						'click': ui.createHandlerFn(this, 'handleToggle')
-					}, status.running ? _('Stop Scan') : _('Start Scan')),
-					E('button', {
-						'class': 'cbi-button',
-						'click': ui.createHandlerFn(this, 'refresh')
-					}, _('Refresh'))
+					}, status.running ? _('Stop Scan') : _('Start Scan'))
 				])
 			]),
 			E('div', { 'class': 'cbi-section' }, [
@@ -270,5 +299,8 @@ return view.extend({
 				}, logs.content || _('No log output yet.'))
 			])
 		]);
+
+		this.startLiveUpdates();
+		return root;
 	}
 });
