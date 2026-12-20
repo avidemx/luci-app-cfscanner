@@ -24,13 +24,15 @@ when the source and UI are ready for a full architecture build.
 
 ## LuCI
 
-Open **Network → CFScanner → Dashboard** to start/stop scans and view status,
-sorted results and recent logs. **CFScanner → Settings** contains separate
+Open **Services → CFScanner → Dashboard** to start/stop scans, view the process
+state, sorted results and recent logs. Use **Clear Logs** beside the Recent Logs
+heading to empty the current scan log. **CFScanner → Settings** contains separate
 Connection, Scan Settings and Speed Tests tabs.
 
-The subnet setting accepts a file path, single IP or CIDR. The upstream subnet
-list is bundled by default. Upload testing and fronting testing are disabled by
-default.
+The Start/Stop control waits for the scanner process to reach the requested state
+before reporting success. The subnet setting accepts a file path, single IP or
+CIDR. The upstream subnet list is bundled by default. Upload testing and fronting
+testing are disabled by default.
 
 The app runs within LuCI; it does not create a separate web server. The procd
 service stores runtime configuration under `/var/run/cfscanner`, results under
@@ -38,7 +40,7 @@ service stores runtime configuration under `/var/run/cfscanner`, results under
 
 ## Manual UI testing without a package build
 
-The LuCI view files can be copied to the router for a quick interface test:
+The LuCI files can be copied to the router for a quick interface test:
 
 - `luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js` →
   `/www/luci-static/resources/view/cfscanner/index.js`
@@ -46,9 +48,23 @@ The LuCI view files can be copied to the router for a quick interface test:
   `/www/luci-static/resources/view/cfscanner/settings.js`
 - `luci-app-cfscanner/root/usr/share/luci/menu.d/luci-app-cfscanner.json` →
   `/usr/share/luci/menu.d/luci-app-cfscanner.json`
+- `luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner` →
+  `/usr/libexec/rpcd/cfscanner`
+- `luci-app-cfscanner/root/usr/share/rpcd/acl.d/luci-app-cfscanner.json` →
+  `/usr/share/rpcd/acl.d/luci-app-cfscanner.json`
 
-After copying the menu file, restart rpcd and refresh the browser. The init script
-and UCI changes can also be copied separately when testing service configuration.
+After copying the files, make the rpcd helper executable, clear LuCI's menu cache,
+restart rpcd and refresh the browser:
+
+```sh
+chmod 755 /usr/libexec/rpcd/cfscanner
+rm -f /tmp/luci-indexcache*
+/etc/init.d/rpcd restart
+```
+
+The init script and UCI changes can also be copied separately when testing
+service configuration. Do not overwrite an existing `/etc/config/cfscanner`
+during a UI-only update, or saved credentials and settings may be lost.
 
 **Important:** the Trojan/VLESS outbound support and the corrected speed-test
 timeouts are Go engine changes. They cannot take effect by copying the Go source
