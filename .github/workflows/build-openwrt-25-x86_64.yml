@@ -84,9 +84,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find bin/packages -type f -name 'luci-app-cfscanner_*_x86_64.apk' \
+          echo "Scanning bin/packages for APK files:"
+          find bin/packages -type f -name '*.apk' -print || true
+          find bin/packages -type f \( -name 'luci-app-cfscanner-*.apk' -o -name 'luci-app-cfscanner_*.apk' \) \
             -exec cp -v {} dist/ \;
-          test "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -ge 1
+          if [ "$(find dist -maxdepth 1 -type f -name '*.apk' | wc -l)" -lt 1 ]; then
+            echo "::error::No luci-app-cfscanner APK found under bin/packages."
+            exit 1
+          fi
           find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
 
       - name: Upload APK artifact

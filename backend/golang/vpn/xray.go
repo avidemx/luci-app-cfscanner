@@ -3,7 +3,10 @@ package vpn
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
+	"os/exec"
+	"strings"
 
 	// The following are necessary as they register handlers in their init functions.
 	_ "github.com/xtls/xray-core/app/dispatcher"
@@ -54,7 +57,32 @@ import (
 	_ "github.com/xtls/xray-core/main/confloader/external"
 )
 
+// FindExternalXray returns the path to a standalone official xray binary if installed.
+func FindExternalXray() string {
+	candidates := []string{"/usr/bin/xray", "/usr/local/bin/xray"}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
+			return candidate
+		}
+	}
+	if p, err := exec.LookPath("xray"); err == nil {
+		return p
+	}
+	return ""
+}
+
 func XRayInstance(configPath string) (ScanWorker, error) {
+	if extPath := FindExternalXray(); extPath != "" {
+		cmd := exec.Command(extPath, "run", "-c", configPath)
+		cmd.Stdout = io.Discard
+		cmd.Stderr = io.Discard
+		if err := cmd.Start(); err != nil {
+			return ScanWorker{}, fmt.Errorf("failed to start external xray (%s): %w", extPath, err)
+		}
+		return ScanWorker{Cmd: cmd}, nil
+	}
+
 	config, err := LoadConfig(configPath)
 	if err != nil {
 		return ScanWorker{}, err
@@ -81,6 +109,16 @@ func ProxyBind(listen string, port int) map[string]string {
 }
 
 func XRayVersion() {
+	if extPath := FindExternalXray(); extPath != "" {
+		out, err := exec.Command(extPath, "version").Output()
+		if err == nil {
+			lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+			if len(lines) > 0 {
+				fmt.Printf("External Xray (%s): %s\n", extPath, lines[0])
+				return
+			}
+		}
+	}
 	fmt.Println(core.VersionStatement())
 }
 

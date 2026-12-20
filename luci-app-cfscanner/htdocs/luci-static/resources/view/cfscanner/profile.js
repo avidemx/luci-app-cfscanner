@@ -1,13 +1,27 @@
 'use strict';
 'require view';
 'require form';
+'require rpc';
+'require ui';
+
+var callXrayStatus = rpc.declare({
+	object: 'cfscanner',
+	method: 'xray_status',
+	expect: {}
+});
+
+var callXrayUpdate = rpc.declare({
+	object: 'cfscanner',
+	method: 'xray_update',
+	expect: {}
+});
 
 return view.extend({
 	render: function() {
 		var m, s, o;
 
 		m = new form.Map('cfscanner', _('Profile'),
-			_('Configure your Xray WebSocket/TLS account endpoint and credential. The selected protocol is used by the embedded Xray engine.'));
+			_('Configure your Xray WebSocket/TLS account endpoint and credential. External /usr/bin/xray is used when installed, with fallback to the embedded engine.'));
 
 		s = m.section(form.NamedSection, 'main', 'cfscanner', _('Xray Account Configuration'));
 		s.anonymous = true;
@@ -44,6 +58,153 @@ return view.extend({
 		o.default = '/api01';
 		o.rmempty = false;
 
-		return m.render();
+		var installedEl = E('div', { 'class': 'td' }, _('Checking...'));
+		var latestEl = E('div', { 'class': 'td' }, _('Checking...'));
+		var statusEl = E('div', { 'class': 'td' }, _('Checking installed Xray binary and official release...'));
+		var assetEl = E('div', { 'class': 'td' }, '-');
+		var pathEl = E('div', { 'class': 'td' }, '-');
+		var busy = false;
+		var currentAsset = '';
+
+		var checkBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button'
+		}, _('Check for Updates'));
+
+		var updateBtn = E('button', {
+			'type': 'button',
+			'class': 'cbi-button cbi-button-apply',
+			'disabled': 'disabled'
+		}, _('Install / Update Xray'));
+
+		function setBusy(state) {
+			busy = state;
+			checkBtn.disabled = state;
+			updateBtn.disabled = state || !currentAsset;
+		}
+
+		function applyStatus(res, notify) {
+			res = res || {};
+			var installed = Boolean(res.installed);
+			currentAsset = res.arch_asset || '';
+
+			installedEl.textContent = installed ? (res.installed_version || _('Unknown')) : _('Not installed');
+			latestEl.textContent = res.latest_version || _('Unavailable');
+			statusEl.textContent = res.message || _('Unknown status');
+			assetEl.textContent = currentAsset || _('Unsupported');
+			pathEl.textContent = res.binary_path || '-';
+
+			if (currentAsset) {
+				updateBtn.disabled = false;
+				updateBtn.textContent = installed ? _('Update Xray') : _('Install Xray');
+			} else {
+				updateBtn.disabled = true;
+				updateBtn.textContent = _('Install / Update Xray');
+			}
+
+			if (notify) {
+				var type = !res.latest_version ? 'error' : (res.update_available ? 'info' : 'notice');
+				ui.addNotification(null, E('p', res.message || _('Xray status refreshed')), type);
+			}
+		}
+
+		function checkStatus(notify) {
+			if (busy)
+				return;
+
+			setBusy(true);
+			statusEl.textContent = _('Checking official XTLS/Xray-core release...');
+
+			return callXrayStatus().then(function(res) {
+				applyStatus(res, notify);
+			}).catch(function(err) {
+				var msg = _('Unable to check Xray status: ') + (err && err.message ? err.message : String(err));
+				statusEl.textContent = msg;
+				if (notify)
+					ui.addNotification(null, E('p', msg), 'error');
+			}).finally(function() {
+				setBusy(false);
+			});
+		}
+
+		checkBtn.addEventListener('click', function() {
+			checkStatus(true);
+		});
+
+		updateBtn.addEventListener('click', function() {
+			if (busy)
+				return;
+
+			setBusy(true);
+			var prevLabel = updateBtn.textContent;
+			updateBtn.textContent = _('Downloading...');
+			statusEl.textContent = _('Downloading and installing official Xray-core release...');
+
+			callXrayUpdate().then(function(res) {
+				res = res || {};
+				if (res.ok) {
+					ui.addNotification(null, E('p', res.message || _('Xray-core updated successfully')), 'info');
+					applyStatus({
+						installed: Boolean(res.installed_version),
+						installed_version: res.installed_version || '',
+						latest_version: res.latest_version || '',
+						update_available: false,
+						arch_asset: currentAsset,
+						binary_path: res.binary_path || '/usr/bin/xray',
+						message: res.message || _('Xray-core is up to date')
+					}, false);
+				} else {
+					var errMsg = res.message || _('Failed to update Xray-core');
+					statusEl.textContent = errMsg;
+					updateBtn.textContent = prevLabel;
+					ui.addNotification(null, E('p', errMsg), 'error');
+				}
+			}).catch(function(err) {
+				var msg = _('Unable to update Xray-core: ') + (err && err.message ? err.message : String(err));
+				statusEl.textContent = msg;
+				updateBtn.textContent = prevLabel;
+				ui.addNotification(null, E('p', msg), 'error');
+			}).finally(function() {
+				setBusy(false);
+			});
+		});
+
+		var xraySection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('Xray-core Version')),
+			E('div', { 'class': 'cbi-section-descr' },
+				_('Manage the external Xray binary downloaded from the official XTLS/Xray-core GitHub releases. Requires the unzip package.')),
+			E('div', { 'class': 'table' }, [
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('Installed Version')),
+					installedEl
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('Latest Official Version')),
+					latestEl
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('Status')),
+					statusEl
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('Package Asset')),
+					assetEl
+				]),
+				E('div', { 'class': 'tr' }, [
+					E('div', { 'class': 'td left' }, _('Binary Path')),
+					pathEl
+				])
+			]),
+			E('div', { 'class': 'cfscanner-actions' }, [
+				checkBtn,
+				E('span', {}, ' '),
+				updateBtn
+			])
+		]);
+
+		return Promise.resolve(m.render()).then(function(mapNode) {
+			checkStatus(false);
+			return E('div', {}, [mapNode, xraySection]);
+		});
 	}
 });

@@ -1,11 +1,38 @@
 package vpn
 
 import (
+	"os/exec"
+	"syscall"
+	"time"
+
 	"github.com/xtls/xray-core/core"
 )
 
 type ScanWorker struct {
 	Instance *core.Instance
+	Cmd      *exec.Cmd
+}
+
+func (w ScanWorker) Close() error {
+	if w.Cmd != nil && w.Cmd.Process != nil {
+		_ = w.Cmd.Process.Signal(syscall.SIGTERM)
+		done := make(chan error, 1)
+		go func() {
+			done <- w.Cmd.Wait()
+		}()
+		select {
+		case <-done:
+			return nil
+		case <-time.After(2 * time.Second):
+			_ = w.Cmd.Process.Kill()
+			<-done
+			return nil
+		}
+	}
+	if w.Instance != nil {
+		return w.Instance.Close()
+	}
+	return nil
 }
 
 type Log struct {

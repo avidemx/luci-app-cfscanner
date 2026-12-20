@@ -92,6 +92,41 @@
         <button id="profile-save" type="submit" class="cbi-button cbi-button-apply">Save &amp; Apply</button>
       </div>
     </form>
+
+    <section id="xray-section" class="cbi-section" aria-labelledby="xray-section-heading">
+      <h3 id="xray-section-heading">Xray-core Version</h3>
+      <p class="cbi-map-descr">
+        The scanner uses an external <code>xray</code> binary when available (falling back to the embedded engine on OpenWrt). You can check the official <code>XTLS/Xray-core</code> release and install or update it below.
+      </p>
+
+      <div class="table">
+        <div class="tr">
+          <div class="td left">Installed Version</div>
+          <div class="td" id="xray-installed-version">Checking...</div>
+        </div>
+        <div class="tr">
+          <div class="td left">Latest Official Version</div>
+          <div class="td" id="xray-latest-version">Not checked yet</div>
+        </div>
+        <div class="tr">
+          <div class="td left">Status</div>
+          <div class="td" id="xray-status-message">Checking local Xray binary...</div>
+        </div>
+        <div class="tr">
+          <div class="td left">Package Asset</div>
+          <div class="td" id="xray-arch-asset">-</div>
+        </div>
+        <div class="tr">
+          <div class="td left">Binary Path</div>
+          <div class="td" id="xray-binary-path">-</div>
+        </div>
+      </div>
+
+      <div class="cfscanner-actions">
+        <button id="xray-check-btn" type="button" class="cbi-button">Check for Updates</button>
+        <button id="xray-update-btn" type="button" class="cbi-button cbi-button-apply" disabled>Install / Update Xray</button>
+      </div>
+    </section>
   </main>
 
   <script src="/profile.js"></script>

@@ -79,13 +79,13 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 			return nil
 		}
 		if err = utils.WaitForPort(listen, port, 5); err != nil {
-			_ = process.Instance.Close()
+			_ = process.Close()
 			ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Xray SOCKS listener did not become ready", Cause: err.Error()}
 			ld.Print()
 			return nil
 		}
 		defer func() {
-			if closeErr := process.Instance.Close(); closeErr != nil {
+			if closeErr := process.Close(); closeErr != nil {
 				ld := logger.ScannerManage{Status: logger.ErrorStatus, Message: "Failed to stop Xray", Cause: closeErr.Error()}
 				ld.Print()
 			}

@@ -170,9 +170,180 @@ emit_subnets() {
 	json_dump
 }
 
+xray_arch_asset() {
+	case "$(uname -m)" in
+		x86_64|amd64) echo "Xray-linux-64.zip" ;;
+		i386|i486|i586|i686) echo "Xray-linux-32.zip" ;;
+		aarch64|arm64) echo "Xray-linux-arm64-v8a.zip" ;;
+		armv7l|armv7) echo "Xray-linux-arm32-v7a.zip" ;;
+		armv6l|armv6) echo "Xray-linux-arm32-v6.zip" ;;
+		armv5*) echo "Xray-linux-arm32-v5.zip" ;;
+		mipsel|mipsle) echo "Xray-linux-mips32le.zip" ;;
+		mips) echo "Xray-linux-mips32.zip" ;;
+		mips64el|mips64le) echo "Xray-linux-mips64le.zip" ;;
+		mips64) echo "Xray-linux-mips64.zip" ;;
+		riscv64) echo "Xray-linux-riscv64.zip" ;;
+		*) echo "" ;;
+	esac
+}
+
+find_xray_bin() {
+	if [ -x /usr/bin/xray ]; then
+		echo "/usr/bin/xray"
+	elif [ -x /usr/local/bin/xray ]; then
+		echo "/usr/local/bin/xray"
+	else
+		command -v xray 2>/dev/null || true
+	fi
+}
+
+xray_installed_version() {
+	local bin="$1"
+	[ -n "$bin" ] && [ -x "$bin" ] || return 0
+	"$bin" version 2>/dev/null | sed -n 's/.*[Xx]ray[[:space:]]\{1,\}v\{0,1\}\([0-9][0-9.]*\).*/v\1/p' | head -n 1
+}
+
+fetch_latest_xray_tag() {
+	local api_url='https://api.github.com/repos/XTLS/Xray-core/releases/latest'
+	local body=''
+	if command -v curl >/dev/null 2>&1; then
+		body="$(curl -fsSL --max-time 10 -H 'User-Agent: luci-app-cfscanner' "$api_url" 2>/dev/null || true)"
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		body="$(uclient-fetch -qO- "$api_url" 2>/dev/null || true)"
+	else
+		body="$(wget -qO- -T 10 "$api_url" 2>/dev/null || true)"
+	fi
+	printf '%s\n' "$body" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\(v[0-9][0-9A-Za-z._-]*\)".*/\1/p' | head -n 1
+}
+
+download_file() {
+	local url="$1" out="$2"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL --max-time 90 -o "$out" "$url"
+	elif command -v uclient-fetch >/dev/null 2>&1; then
+		uclient-fetch -q -O "$out" "$url"
+	else
+		wget -q -T 90 -O "$out" "$url"
+	fi
+}
+
+version_gt() {
+	local a="${1#v}" b="${2#v}"
+	a="${a%%-*}"
+	b="${b%%-*}"
+	[ "$a" = "$b" ] && return 1
+	awk -v a="$a" -v b="$b" 'BEGIN {
+		na = split(a, A, ".")
+		nb = split(b, B, ".")
+		n = (na > nb) ? na : nb
+		for (i = 1; i <= n; i++) {
+			va = (i <= na) ? A[i] + 0 : 0
+			vb = (i <= nb) ? B[i] + 0 : 0
+			if (va > vb) exit 0
+			if (va < vb) exit 1
+		}
+		exit 1
+	}'
+}
+
+emit_xray_status() {
+	local bin='' inst='' latest='' asset='' installed=0 update_avail=0 msg=''
+	asset="$(xray_arch_asset)"
+	bin="$(find_xray_bin)"
+	inst="$(xray_installed_version "$bin")"
+	[ -n "$inst" ] && installed=1
+
+	latest="$(fetch_latest_xray_tag)"
+	if [ -z "$latest" ]; then
+		msg="Unable to fetch latest official Xray release"
+	elif [ "$installed" = "0" ]; then
+		update_avail=1
+		msg="Official release $latest is available to install"
+	elif version_gt "$latest" "$inst"; then
+		update_avail=1
+		msg="Update available: $inst -> $latest"
+	else
+		msg="Xray-core is up to date ($inst)"
+	fi
+
+	json_init
+	json_add_boolean installed "$installed"
+	json_add_string installed_version "$inst"
+	json_add_string latest_version "$latest"
+	json_add_boolean update_available "$update_avail"
+	json_add_string arch_asset "$asset"
+	json_add_string binary_path "$bin"
+	json_add_string message "$msg"
+	json_dump
+}
+
+emit_xray_update() {
+	local asset='' latest='' tmpdir='' zip='' url='' newver='' ok=0 msg=''
+	asset="$(xray_arch_asset)"
+	if [ -z "$asset" ]; then
+		json_init
+		json_add_boolean ok 0
+		json_add_string installed_version ""
+		json_add_string message "Unsupported CPU architecture: $(uname -m)"
+		json_dump
+		return
+	fi
+
+	if ! command -v unzip >/dev/null 2>&1; then
+		json_init
+		json_add_boolean ok 0
+		json_add_string installed_version ""
+		json_add_string message "unzip is required to extract the official Xray archive"
+		json_dump
+		return
+	fi
+
+	latest="$(fetch_latest_xray_tag)"
+	if ! printf '%s\n' "$latest" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'; then
+		json_init
+		json_add_boolean ok 0
+		json_add_string installed_version ""
+		json_add_string message "Unable to resolve a valid official Xray release tag"
+		json_dump
+		return
+	fi
+
+	tmpdir="$(mktemp -d /tmp/cfscanner-xray.XXXXXX)"
+	zip="$tmpdir/$asset"
+	url="https://github.com/XTLS/Xray-core/releases/download/$latest/$asset"
+
+	if download_file "$url" "$zip" && [ -s "$zip" ] && \
+		unzip -oq "$zip" xray -d "$tmpdir" && [ -f "$tmpdir/xray" ]; then
+		chmod 755 "$tmpdir/xray"
+		if mv "$tmpdir/xray" /usr/bin/xray.new && mv /usr/bin/xray.new /usr/bin/xray; then
+			newver="$(xray_installed_version /usr/bin/xray)"
+			if [ -n "$newver" ]; then
+				ok=1
+				msg="Xray-core updated to $newver"
+			else
+				msg="Installed Xray binary failed version verification"
+			fi
+		else
+			rm -f /usr/bin/xray.new
+			msg="Failed to move Xray binary into /usr/bin/xray"
+		fi
+	else
+		msg="Failed to download or extract $asset from official GitHub release $latest"
+	fi
+
+	rm -rf "$tmpdir"
+	json_init
+	json_add_boolean ok "$ok"
+	json_add_string installed_version "$newver"
+	json_add_string latest_version "$latest"
+	json_add_string binary_path "/usr/bin/xray"
+	json_add_string message "$msg"
+	json_dump
+}
+
 case "$1" in
 	list)
-		echo '{"status":{},"results":{},"logs":{},"subnets":{},"start":{},"stop":{},"clear_logs":{}}'
+		echo '{"status":{},"results":{},"logs":{},"subnets":{},"xray_status":{},"xray_update":{},"start":{},"stop":{},"clear_logs":{}}'
 		;;
 	call)
 		case "$2" in
@@ -180,6 +351,8 @@ case "$1" in
 			results) emit_results ;;
 			logs) emit_logs ;;
 			subnets) emit_subnets ;;
+			xray_status) emit_xray_status ;;
+			xray_update) emit_xray_update ;;
 			start) emit_action start "Scan start requested" ;;
 			stop) emit_stop ;;
 			clear_logs) emit_clear_logs ;;

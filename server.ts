@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { CFScannerService } from './src/scanner.js';
+import { getXrayStatus, updateXrayFromOfficial } from './src/xray.js';
 import type { ScannerSettings } from './src/types.js';
 
 const publicDir = path.resolve(process.cwd(), 'public');
@@ -54,6 +55,17 @@ app.get('/api/cfscanner/subnets/catalog', (_req: Request, res: Response) => {
 app.get('/api/cfscanner/subnets', (req: Request, res: Response) => {
   const source = typeof req.query.source === 'string' ? req.query.source : undefined;
   res.type('text/plain').send(scanner.getBundledSubnets(source));
+});
+
+app.get('/api/cfscanner/xray/status', async (req: Request, res: Response) => {
+  const checkLatest = req.query.check === '1' || req.query.check === 'true';
+  const status = await getXrayStatus(checkLatest);
+  res.json(status);
+});
+
+app.post('/api/cfscanner/xray/update', async (_req: Request, res: Response) => {
+  const result = await updateXrayFromOfficial();
+  res.status(result.ok ? 200 : 500).json(result);
 });
 
 // Serve static LuCI-equivalent frontend assets

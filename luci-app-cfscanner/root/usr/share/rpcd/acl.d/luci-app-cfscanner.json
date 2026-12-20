@@ -3,13 +3,13 @@
 		"description": "CFScanner LuCI application permissions",
 		"read": {
 			"ubus": {
-				"cfscanner": [ "status", "results", "logs", "subnets" ],
+				"cfscanner": [ "status", "results", "logs", "subnets", "xray_status" ],
 				"uci": [ "get" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"cfscanner": [ "start", "stop", "clear_logs" ],
+				"cfscanner": [ "start", "stop", "clear_logs", "xray_update" ],
 				"uci": [ "set", "commit", "delete" ]
 			}
 		}
