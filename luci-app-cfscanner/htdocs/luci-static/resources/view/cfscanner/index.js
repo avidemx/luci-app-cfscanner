@@ -48,6 +48,23 @@ return view.extend({
 		return Promise.all([ callStatus(), callResults(), callLogs() ]);
 	},
 
+	withTimeout: function(promise, timeoutMs, message) {
+		var timer;
+		var timeout = new Promise(function(resolve, reject) {
+			timer = window.setTimeout(function() {
+				reject(new Error(message));
+			}, timeoutMs);
+		});
+
+		return Promise.race([ promise, timeout ]).then(function(value) {
+			window.clearTimeout(timer);
+			return value;
+		}, function(err) {
+			window.clearTimeout(timer);
+			throw err;
+		});
+	},
+
 	updatePanels: function(data) {
 		var status = data[0] || {};
 		var results = data[1] || {};
@@ -67,7 +84,8 @@ return view.extend({
 			logs.content || _('No log output yet.'));
 
 		if (toggle) {
-			dom.content(toggle, status.running ? _('Stop Scan') : _('Start Scan'));
+			dom.content(toggle, this.busy ? _('Please wait...') :
+				(status.running ? _('Stop Scan') : _('Start Scan')));
 			toggle.className = status.running ?
 				'cbi-button cbi-button-negative' :
 				'cbi-button cbi-button-positive';
@@ -84,7 +102,11 @@ return view.extend({
 	},
 
 	waitForState: function(expectedRunning, remaining) {
-		return callStatus().then(function(status) {
+		return this.withTimeout(
+			callStatus(),
+			5000,
+			_('Timed out while checking scanner status')
+		).then(function(status) {
 			if (!!(status && status.running) === expectedRunning)
 				return status;
 
@@ -108,29 +130,46 @@ return view.extend({
 		this.busy = true;
 
 		var toggle = document.getElementById('cfscanner-toggle');
-		if (toggle)
+		if (toggle) {
 			toggle.disabled = true;
+			dom.content(toggle, _('Please wait...'));
+		}
 
-		return callStatus().then(function(status) {
+		return this.withTimeout(
+			callStatus(),
+			8000,
+			_('Timed out while checking scanner status')
+		).then(function(status) {
 			var shouldRun = !(status && status.running);
 			var action = shouldRun ? callStart : callStop;
+			var actionMessage = shouldRun ?
+				_('Timed out while starting the scanner') :
+				_('Stop request timed out; refresh status and try again');
 
-			return action().then(function(reply) {
-				if (!reply || !reply.ok)
-					throw new Error(reply && reply.message ?
-						reply.message : _('The service request was rejected'));
+			return this.withTimeout(action(), 15000, actionMessage)
+				.then(function(reply) {
+					if (!reply || !reply.ok)
+						throw new Error(reply && reply.message ?
+							reply.message : _('The service request was rejected'));
 
-				return this.waitForState(shouldRun, 40);
-			}.bind(this)).then(function() {
-				ui.addNotification(null, E('p', {},
-					shouldRun ? _('Scanner started') : _('Scanner stopped')));
-			});
+					return this.waitForState(shouldRun, 40);
+				}.bind(this)).then(function() {
+					ui.addNotification(null, E('p', {},
+						shouldRun ? _('Scanner started') : _('Scanner stopped')));
+				});
 		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
 				_('Unable to change scanner state: ') + err));
 		}).then(function() {
 			this.busy = false;
-			return this.refresh();
+			var button = document.getElementById('cfscanner-toggle');
+			if (button)
+				button.disabled = false;
+
+			return this.refresh().catch(function(err) {
+				ui.addNotification(null, E('p', {},
+					_('Unable to refresh scanner status: ') + err));
+			});
 		}.bind(this));
 	},
 
@@ -155,6 +194,10 @@ return view.extend({
 				_('Unable to clear recent logs: ') + err));
 		}).then(function() {
 			this.logBusy = false;
+			var clearButton = document.getElementById('cfscanner-clear-logs');
+			if (clearButton)
+				clearButton.disabled = false;
+
 			return this.refresh();
 		}.bind(this));
 	},
