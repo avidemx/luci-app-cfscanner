@@ -1,7 +1,7 @@
 {
-	"admin/network/cfscanner": {
+	"admin/services/cfscanner": {
 		"title": "CFScanner",
-		"order": 62,
+		"order": 90,
 		"action": {
 			"type": "firstchild"
 		},
@@ -9,7 +9,7 @@
 			"acl": [ "luci-app-cfscanner" ]
 		}
 	},
-	"admin/network/cfscanner/main": {
+	"admin/services/cfscanner/main": {
 		"title": "Dashboard",
 		"order": 1,
 		"action": {
@@ -20,7 +20,7 @@
 			"acl": [ "luci-app-cfscanner" ]
 		}
 	},
-	"admin/network/cfscanner/settings": {
+	"admin/services/cfscanner/settings": {
 		"title": "Settings",
 		"order": 2,
 		"action": {
