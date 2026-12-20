@@ -1,4 +1,10 @@
 export type ScannerProtocol = 'vmess' | 'trojan' | 'vless';
+export type SubnetSourceMode = 'cloudflare' | 'cloudfront' | 'manual';
+
+export interface CidrOption {
+  cidr: string;
+  ipCount: number;
+}
 
 export interface ScannerSettings {
   enabled: '0' | '1';
@@ -8,6 +14,10 @@ export interface ScannerSettings {
   port: string;
   path: string;
   subnets: string;
+  subnet_source_mode: SubnetSourceMode;
+  selected_cloudflare_cidrs: string[];
+  selected_cloudfront_cidrs: string[];
+  manual_subnets: string;
   threads: string;
   tries: string;
   fronting: '0' | '1';
@@ -19,6 +29,11 @@ export interface ScannerSettings {
   upload_speed: string;
   upload_time: string;
   upload_latency: string;
+}
+
+export interface SubnetCatalogResponse {
+  cloudflare: CidrOption[];
+  cloudfront: CidrOption[];
 }
 
 export interface StatusResponse {

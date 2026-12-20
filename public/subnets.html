@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subnet Source - CFScanner</title>
+  <meta name="description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <meta property="og:title" content="Subnet Source - CFScanner">
+  <meta property="og:description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <link rel="stylesheet" href="/luci.css">
+</head>
+<body>
+  <header class="luci-header">
+    <div class="luci-header-inner">
+      <a class="brand" href="/">CFScanner</a>
+      <nav class="nav-links" aria-label="CFScanner navigation">
+        <a href="/">Dashboard</a>
+        <a href="/profile">Profile</a>
+        <a href="/subnets" class="active">Subnet Source</a>
+        <a href="/speed-tests">Speed Test</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div id="subnets-notifications" class="notifications" aria-live="polite"></div>
+
+    <form id="subnets-form" class="cbi-map">
+      <h2>Subnet Source</h2>
+      <p class="cbi-map-descr">
+        Choose the IP CIDR list source (Cloudflare IP, CloudFront IP, or Manual Input) and select which ranges to scan.
+      </p>
+
+      <div class="cbi-section">
+        <h3>IP CIDR Source</h3>
+
+        <div class="source-mode-group" role="radiogroup" aria-label="Subnet source">
+          <label class="source-mode-option" data-mode="cloudflare">
+            <input type="radio" name="subnet_source_mode" value="cloudflare">
+            <span>
+              <strong>Cloudflare IP</strong>
+              <small id="count-cloudflare">15 CIDRs</small>
+            </span>
+          </label>
+          <label class="source-mode-option" data-mode="cloudfront">
+            <input type="radio" name="subnet_source_mode" value="cloudfront">
+            <span>
+              <strong>CloudFront IP</strong>
+              <small id="count-cloudfront">0 CIDRs</small>
+            </span>
+          </label>
+          <label class="source-mode-option" data-mode="manual">
+            <input type="radio" name="subnet_source_mode" value="manual">
+            <span>
+              <strong>Manual Input</strong>
+              <small>Custom IP / CIDR</small>
+            </span>
+          </label>
+        </div>
+
+        <!-- Checklist panel (Cloudflare / CloudFront) -->
+        <div id="cidr-checklist-panel" class="subnet-panel">
+          <div class="cidr-toolbar">
+            <input id="cidr-filter" type="text" placeholder="Filter CIDR (e.g. 104.16 or 13.32)..." aria-label="Filter CIDR list">
+            <div class="cidr-toolbar-actions">
+              <button id="cidr-select-all" type="button" class="cbi-button">Select All</button>
+              <button id="cidr-clear-all" type="button" class="cbi-button">Clear All</button>
+            </div>
+          </div>
+          <div class="cidr-summary" id="cidr-summary">0 of 0 CIDRs selected (0 IPs)</div>
+          <div id="cidr-grid" class="cidr-grid" role="group" aria-label="CIDR selection list"></div>
+        </div>
+
+        <!-- Manual input panel -->
+        <div id="manual-input-panel" class="subnet-panel hidden">
+          <label class="manual-label" for="field-manual_subnets">
+            Enter IP addresses or CIDR ranges (one per line or comma-separated)
+          </label>
+          <textarea
+            id="field-manual_subnets"
+            name="manual_subnets"
+            rows="8"
+            placeholder="104.16.0.0/24&#10;172.64.0.0/24&#10;13.32.0.1"
+          ></textarea>
+          <div class="cidr-summary" id="manual-summary">0 valid entries (0 IPs)</div>
+        </div>
+      </div>
+
+      <div class="cbi-page-actions">
+        <button id="subnets-reset" type="button" class="cbi-button">Reset</button>
+        <button id="subnets-save" type="submit" class="cbi-button cbi-button-apply">Save &amp; Apply</button>
+      </div>
+    </form>
+  </main>
+
+  <script src="/subnets.js"></script>
+</body>
+</html>

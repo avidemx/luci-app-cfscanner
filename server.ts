@@ -47,15 +47,32 @@ app.post('/api/cfscanner/settings', (req: Request, res: Response) => {
   res.status(result.ok ? 200 : 400).json(result);
 });
 
-app.get('/api/cfscanner/subnets', (_req: Request, res: Response) => {
-  res.type('text/plain').send(scanner.getBundledSubnets());
+app.get('/api/cfscanner/subnets/catalog', (_req: Request, res: Response) => {
+  res.json(scanner.getSubnetCatalog());
+});
+
+app.get('/api/cfscanner/subnets', (req: Request, res: Response) => {
+  const source = typeof req.query.source === 'string' ? req.query.source : undefined;
+  res.type('text/plain').send(scanner.getBundledSubnets(source));
 });
 
 // Serve static LuCI-equivalent frontend assets
 app.use(express.static(publicDir));
 
+app.get('/subnets', (_req: Request, res: Response) => {
+  res.sendFile(path.join(publicDir, 'subnets.html'));
+});
+
+app.get('/speed-tests', (_req: Request, res: Response) => {
+  res.sendFile(path.join(publicDir, 'speed-tests.html'));
+});
+
+app.get('/profile', (_req: Request, res: Response) => {
+  res.sendFile(path.join(publicDir, 'profile.html'));
+});
+
 app.get('/settings', (_req: Request, res: Response) => {
-  res.sendFile(path.join(publicDir, 'settings.html'));
+  res.redirect(302, '/profile');
 });
 
 app.use('/api', (_req: Request, res: Response) => {

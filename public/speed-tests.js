@@ -4,7 +4,7 @@
   var loadedSettings = null;
 
   function addNotification(message, type) {
-    var container = document.getElementById('settings-notifications');
+    var container = document.getElementById('speed-notifications');
     if (!container) return;
 
     var el = document.createElement('div');
@@ -28,13 +28,6 @@
 
   function populateForm(settings) {
     loadedSettings = settings;
-    document.getElementById('field-enabled').checked = settings.enabled === '1';
-    document.getElementById('field-protocol').value = settings.protocol || 'vmess';
-    document.getElementById('field-uuid').value = settings.uuid || '';
-    document.getElementById('field-host').value = settings.host || '';
-    document.getElementById('field-port').value = settings.port || '443';
-    document.getElementById('field-path').value = settings.path || '/api01';
-    document.getElementById('field-subnets').value = settings.subnets || '/usr/share/cfscanner/cf.local.iplist';
     document.getElementById('field-threads').value = settings.threads || '4';
     document.getElementById('field-tries').value = settings.tries || '1';
     document.getElementById('field-fronting').checked = settings.fronting === '1';
@@ -51,13 +44,6 @@
 
   function readForm() {
     return {
-      enabled: document.getElementById('field-enabled').checked ? '1' : '0',
-      protocol: document.getElementById('field-protocol').value,
-      uuid: document.getElementById('field-uuid').value.trim(),
-      host: document.getElementById('field-host').value.trim(),
-      port: document.getElementById('field-port').value.trim(),
-      path: document.getElementById('field-path').value.trim(),
-      subnets: document.getElementById('field-subnets').value.trim(),
       threads: document.getElementById('field-threads').value.trim(),
       tries: document.getElementById('field-tries').value.trim(),
       fronting: document.getElementById('field-fronting').checked ? '1' : '0',
@@ -72,26 +58,9 @@
     };
   }
 
-  function setupTabs() {
-    var buttons = document.querySelectorAll('.cbi-tabmenu button[data-tab]');
-    var panels = document.querySelectorAll('.cbi-tabcontainer[data-tab-panel]');
-
-    buttons.forEach(function (button) {
-      button.addEventListener('click', function () {
-        var target = button.getAttribute('data-tab');
-        buttons.forEach(function (btn) {
-          btn.classList.toggle('active', btn === button);
-        });
-        panels.forEach(function (panel) {
-          panel.classList.toggle('active', panel.getAttribute('data-tab-panel') === target);
-        });
-      });
-    });
-  }
-
   function loadSettings() {
     return fetch('/api/cfscanner/settings').then(function (res) {
-      if (!res.ok) throw new Error('Failed to load settings (' + res.status + ')');
+      if (!res.ok) throw new Error('Failed to load speed test settings (' + res.status + ')');
       return res.json();
     }).then(populateForm).catch(function (err) {
       addNotification('Unable to load settings: ' + err.message, 'error');
@@ -100,7 +69,7 @@
 
   function handleSave(event) {
     event.preventDefault();
-    var saveBtn = document.getElementById('settings-save');
+    var saveBtn = document.getElementById('speed-save');
     saveBtn.disabled = true;
 
     fetch('/api/cfscanner/settings', {
@@ -110,7 +79,7 @@
     }).then(function (res) {
       return res.json().then(function (body) {
         if (!res.ok || !body.ok) {
-          throw new Error((body && body.message) || 'Failed to save settings');
+          throw new Error((body && body.message) || 'Failed to save speed test settings');
         }
         return body;
       });
@@ -125,11 +94,10 @@
   }
 
   function init() {
-    setupTabs();
     document.getElementById('field-fronting').addEventListener('change', updateConditionalFields);
     document.getElementById('field-upload').addEventListener('change', updateConditionalFields);
-    document.getElementById('settings-form').addEventListener('submit', handleSave);
-    document.getElementById('settings-reset').addEventListener('click', function () {
+    document.getElementById('speed-form').addEventListener('submit', handleSave);
+    document.getElementById('speed-reset').addEventListener('click', function () {
       if (loadedSettings) {
         populateForm(loadedSettings);
         addNotification('Form reset to saved configuration', 'notice');

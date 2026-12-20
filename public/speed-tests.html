@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speed Tests - CFScanner</title>
+  <meta name="description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <meta property="og:title" content="Speed Tests - CFScanner">
+  <meta property="og:description" content="Web interface and scanner engine migrated from luci-app-cfscanner for scanning Cloudflare edge IPs with live logs, sorted results, and protocol configuration.">
+  <link rel="stylesheet" href="/luci.css">
+</head>
+<body>
+  <header class="luci-header">
+    <div class="luci-header-inner">
+      <a class="brand" href="/">CFScanner</a>
+      <nav class="nav-links" aria-label="CFScanner navigation">
+        <a href="/">Dashboard</a>
+        <a href="/profile">Profile</a>
+        <a href="/subnets">Subnet Source</a>
+        <a href="/speed-tests" class="active">Speed Test</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div id="speed-notifications" class="notifications" aria-live="polite"></div>
+
+    <form id="speed-form" class="cbi-map">
+      <h2>Speed Tests</h2>
+      <p class="cbi-map-descr">
+        Configure scan parallelism, fronting test options, and download/upload speed test thresholds. Timeouts include both the allowed response latency and the configured transfer duration.
+      </p>
+
+      <div class="cbi-section">
+        <h3>Scan Settings</h3>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-threads">Parallel threads</label>
+          <div class="cbi-value-field">
+            <input id="field-threads" name="threads" type="number" min="1" max="64" step="1">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-tries">Attempts per IP</label>
+          <div class="cbi-value-field">
+            <input id="field-tries" name="tries" type="number" min="1" max="10" step="1">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-fronting">Enable fronting test</label>
+          <div class="cbi-value-field">
+            <input id="field-fronting" name="fronting" type="checkbox">
+          </div>
+        </div>
+
+        <div class="cbi-value" id="row-fronting-timeout">
+          <label class="cbi-value-title" for="field-fronting_timeout">Fronting timeout (seconds)</label>
+          <div class="cbi-value-field">
+            <input id="field-fronting_timeout" name="fronting_timeout" type="number" min="0.1" step="any">
+          </div>
+        </div>
+      </div>
+
+      <div class="cbi-section">
+        <h3>Download &amp; Upload Tests</h3>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-download_speed">Minimum download speed (KB/s)</label>
+          <div class="cbi-value-field">
+            <input id="field-download_speed" name="download_speed" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-download_time">Download test duration (seconds)</label>
+          <div class="cbi-value-field">
+            <input id="field-download_time" name="download_time" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-download_latency">Maximum download latency (seconds)</label>
+          <div class="cbi-value-field">
+            <input id="field-download_latency" name="download_latency" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value">
+          <label class="cbi-value-title" for="field-upload">Enable upload test</label>
+          <div class="cbi-value-field">
+            <input id="field-upload" name="upload" type="checkbox">
+          </div>
+        </div>
+
+        <div class="cbi-value" id="row-upload-speed">
+          <label class="cbi-value-title" for="field-upload_speed">Minimum upload speed (KB/s)</label>
+          <div class="cbi-value-field">
+            <input id="field-upload_speed" name="upload_speed" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value" id="row-upload-time">
+          <label class="cbi-value-title" for="field-upload_time">Upload test duration (seconds)</label>
+          <div class="cbi-value-field">
+            <input id="field-upload_time" name="upload_time" type="number" min="0.1" step="any">
+          </div>
+        </div>
+
+        <div class="cbi-value" id="row-upload-latency">
+          <label class="cbi-value-title" for="field-upload_latency">Maximum upload latency (seconds)</label>
+          <div class="cbi-value-field">
+            <input id="field-upload_latency" name="upload_latency" type="number" min="0.1" step="any">
+          </div>
+        </div>
+      </div>
+
+      <div class="cbi-page-actions">
+        <button id="speed-reset" type="button" class="cbi-button">Reset</button>
+        <button id="speed-save" type="submit" class="cbi-button cbi-button-apply">Save &amp; Apply</button>
+      </div>
+    </form>
+  </main>
+
+  <script src="/speed-tests.js"></script>
+</body>
+</html>

@@ -1,19 +1,23 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { iterateIps, mean, meanJitter, parseSubnetLines } from './ipUtils.js';
+import { iterateIps, mean, meanJitter, parseSubnetEntry, parseSubnetLines } from './ipUtils.js';
 import { downloadSpeedTest, frontingTest, uploadSpeedTest } from './speedtest.js';
 import type {
   ActionResponse,
+  CidrOption,
   LogsResponse,
   ResultsResponse,
   ScannerProtocol,
   ScannerSettings,
   ScanResultRow,
   StatusResponse,
+  SubnetCatalogResponse,
+  SubnetSourceMode,
 } from './types.js';
 
 const DEFAULT_SUBNET_PATH = '/usr/share/cfscanner/cf.local.iplist';
-const LOCAL_SUBNET_FILE = path.resolve(process.cwd(), 'data', 'cf.local.iplist');
+const CLOUDFLARE_SUBNET_FILE = path.resolve(process.cwd(), 'data', 'cf.local.iplist');
+const CLOUDFRONT_SUBNET_FILE = path.resolve(process.cwd(), 'data', 'cloudfront.local.iplist');
 const HTTP_SETUP_GRACE_MS = 5000;
 const MAX_LOG_LINES = 500;
 const RETURN_LOG_LINES = 150;
@@ -40,27 +44,34 @@ function formatResultFilename(date = new Date()): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}_final.txt`;
 }
 
+function loadCidrOptions(filePath: string): CidrOption[] {
+  try {
+    const content = fs.readFileSync(filePath, 'utf-8');
+    const seen = new Set<string>();
+    const options: CidrOption[] = [];
+    for (const raw of content.split(/\r?\n/)) {
+      const cidr = raw.trim();
+      if (!cidr || cidr.startsWith('#') || seen.has(cidr)) continue;
+      const parsed = parseSubnetEntry(cidr);
+      if (!parsed) continue;
+      seen.add(cidr);
+      options.push({
+        cidr,
+        ipCount: parsed.type === 'ipv4-cidr' ? parsed.range.count : 1,
+      });
+    }
+    return options;
+  } catch {
+    return [];
+  }
+}
+
 export class CFScannerService {
-  private settings: ScannerSettings = {
-    enabled: '1',
-    protocol: 'vmess',
-    uuid: '',
-    host: '',
-    port: '443',
-    path: '/api01',
-    threads: '4',
-    subnets: DEFAULT_SUBNET_PATH,
-    tries: '1',
-    download_speed: '50',
-    download_time: '2',
-    download_latency: '3',
-    upload: '0',
-    upload_speed: '50',
-    upload_time: '2',
-    upload_latency: '3',
-    fronting: '0',
-    fronting_timeout: '1',
-  };
+  private readonly cloudflareCatalog: CidrOption[];
+  private readonly cloudfrontCatalog: CidrOption[];
+  private readonly cloudflareSet: Set<string>;
+  private readonly cloudfrontSet: Set<string>;
+  private settings: ScannerSettings;
 
   private running = false;
   private successful = 0;
@@ -71,19 +82,115 @@ export class CFScannerService {
   private abortController: AbortController | null = null;
   private scanPromise: Promise<void> | null = null;
 
-  public getSettings(): ScannerSettings {
-    return { ...this.settings };
+  constructor() {
+    this.cloudflareCatalog = loadCidrOptions(CLOUDFLARE_SUBNET_FILE);
+    this.cloudfrontCatalog = loadCidrOptions(CLOUDFRONT_SUBNET_FILE);
+    this.cloudflareSet = new Set(this.cloudflareCatalog.map((item) => item.cidr));
+    this.cloudfrontSet = new Set(this.cloudfrontCatalog.map((item) => item.cidr));
+
+    const initialCf = this.cloudflareCatalog.map((item) => item.cidr);
+    const initialFront = this.cloudfrontCatalog.map((item) => item.cidr);
+
+    this.settings = {
+      enabled: '1',
+      protocol: 'vmess',
+      uuid: '',
+      host: '',
+      port: '443',
+      path: '/api01',
+      threads: '4',
+      subnets: initialCf.join('\n'),
+      subnet_source_mode: 'cloudflare',
+      selected_cloudflare_cidrs: initialCf,
+      selected_cloudfront_cidrs: initialFront,
+      manual_subnets: '',
+      tries: '1',
+      download_speed: '50',
+      download_time: '2',
+      download_latency: '3',
+      upload: '0',
+      upload_speed: '50',
+      upload_time: '2',
+      upload_latency: '3',
+      fronting: '0',
+      fronting_timeout: '1',
+    };
   }
 
-  public getBundledSubnets(): string {
+  public getSettings(): ScannerSettings {
+    return {
+      ...this.settings,
+      selected_cloudflare_cidrs: [...this.settings.selected_cloudflare_cidrs],
+      selected_cloudfront_cidrs: [...this.settings.selected_cloudfront_cidrs],
+    };
+  }
+
+  public getSubnetCatalog(): SubnetCatalogResponse {
+    return {
+      cloudflare: this.cloudflareCatalog,
+      cloudfront: this.cloudfrontCatalog,
+    };
+  }
+
+  public getBundledSubnets(source?: string): string {
+    const file = source === 'cloudfront' ? CLOUDFRONT_SUBNET_FILE : CLOUDFLARE_SUBNET_FILE;
     try {
-      return fs.readFileSync(LOCAL_SUBNET_FILE, 'utf-8');
+      return fs.readFileSync(file, 'utf-8');
     } catch {
       return '';
     }
   }
 
+  private normalizeSourceMode(value: unknown): SubnetSourceMode {
+    if (value === 'cloudfront' || value === 'manual' || value === 'cloudflare') {
+      return value;
+    }
+    return this.settings.subnet_source_mode;
+  }
+
+  private filterValidCidrs(list: unknown, allowed: Set<string>, fallback: string[]): string[] {
+    if (!Array.isArray(list)) return [...fallback];
+    const unique = new Set<string>();
+    for (const item of list) {
+      if (typeof item !== 'string') continue;
+      const trimmed = item.trim();
+      if (trimmed && allowed.has(trimmed)) {
+        unique.add(trimmed);
+      }
+    }
+    return Array.from(unique);
+  }
+
+  private getEffectiveSubnetLines(cfg: ScannerSettings): string[] {
+    if (cfg.subnet_source_mode === 'cloudflare') {
+      return cfg.selected_cloudflare_cidrs;
+    }
+    if (cfg.subnet_source_mode === 'cloudfront') {
+      return cfg.selected_cloudfront_cidrs;
+    }
+    return cfg.manual_subnets
+      .split(/[\r\n,]+/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+  }
+
   public updateSettings(input: Partial<ScannerSettings>): { ok: boolean; message: string; settings: ScannerSettings } {
+    const mode = this.normalizeSourceMode(input.subnet_source_mode);
+    const selectedCf = this.filterValidCidrs(
+      input.selected_cloudflare_cidrs,
+      this.cloudflareSet,
+      this.settings.selected_cloudflare_cidrs
+    );
+    const selectedFront = this.filterValidCidrs(
+      input.selected_cloudfront_cidrs,
+      this.cloudfrontSet,
+      this.settings.selected_cloudfront_cidrs
+    );
+    const manualSubnets =
+      typeof input.manual_subnets === 'string'
+        ? input.manual_subnets.trim()
+        : this.settings.manual_subnets;
+
     const next: ScannerSettings = {
       enabled: input.enabled === '0' ? '0' : input.enabled === '1' ? '1' : this.settings.enabled,
       protocol: this.normalizeProtocol(input.protocol ?? this.settings.protocol),
@@ -92,6 +199,10 @@ export class CFScannerService {
       port: typeof input.port === 'string' ? input.port.trim() : String(input.port ?? this.settings.port),
       path: typeof input.path === 'string' ? input.path.trim() : this.settings.path,
       subnets: typeof input.subnets === 'string' ? input.subnets.trim() : this.settings.subnets,
+      subnet_source_mode: mode,
+      selected_cloudflare_cidrs: selectedCf,
+      selected_cloudfront_cidrs: selectedFront,
+      manual_subnets: manualSubnets,
       threads: typeof input.threads === 'string' ? input.threads.trim() : String(input.threads ?? this.settings.threads),
       tries: typeof input.tries === 'string' ? input.tries.trim() : String(input.tries ?? this.settings.tries),
       fronting: input.fronting === '1' ? '1' : input.fronting === '0' ? '0' : this.settings.fronting,
@@ -129,6 +240,9 @@ export class CFScannerService {
     if (next.path && !next.path.startsWith('/')) {
       next.path = '/' + next.path;
     }
+
+    // Sync effective subnets field from the active source selection
+    next.subnets = this.getEffectiveSubnetLines(next).join('\n');
 
     const numericError = this.validateCommonFields(next);
     if (numericError) {
@@ -169,8 +283,20 @@ export class CFScannerService {
         return `Invalid numeric scan option (${key}): ${val}`;
       }
     }
-    if (!cfg.subnets) {
-      return 'Subnet source is empty';
+
+    const effectiveLines = this.getEffectiveSubnetLines(cfg);
+    if (effectiveLines.length === 0) {
+      if (cfg.subnet_source_mode === 'manual') {
+        return 'Enter at least 1 IP address or CIDR in Manual Input';
+      }
+      return 'Select at least 1 CIDR from the Subnet Source list';
+    }
+
+    if (cfg.subnet_source_mode === 'manual') {
+      const invalid = effectiveLines.filter((line) => parseSubnetEntry(line) === null);
+      if (invalid.length > 0) {
+        return `Invalid manual IP/CIDR format: ${invalid.slice(0, 3).join(', ')}`;
+      }
     }
     return null;
   }
@@ -202,39 +328,27 @@ export class CFScannerService {
     return this.validateCommonFields(cfg);
   }
 
-  private resolveSubnetLines(source: string): { lines: string[]; error?: string } {
-    const trimmed = source.trim();
+  private resolveSubnetLines(cfg: ScannerSettings): { lines: string[]; error?: string } {
+    const effective = this.getEffectiveSubnetLines(cfg);
+    if (effective.length > 0) {
+      return { lines: effective };
+    }
+
+    const trimmed = cfg.subnets.trim();
     if (
       trimmed === DEFAULT_SUBNET_PATH ||
       trimmed === 'data/cf.local.iplist' ||
       trimmed === 'cf.local.iplist'
     ) {
-      try {
-        const content = fs.readFileSync(LOCAL_SUBNET_FILE, 'utf-8');
-        return {
-          lines: content
-            .split(/\r?\n/)
-            .map((l) => l.trim())
-            .filter(Boolean),
-        };
-      } catch (err) {
-        return { lines: [], error: `Failed to read subnet list: ${(err as Error).message}` };
-      }
-    }
-
-    // Reject arbitrary filesystem path lookups outside the bundled list.
-    if (trimmed.startsWith('/') || trimmed.includes('..')) {
-      return {
-        lines: [],
-        error: `Custom file paths are not accessible in this runtime. Use ${DEFAULT_SUBNET_PATH}, a single IP, or a CIDR range.`,
-      };
+      return { lines: this.cloudflareCatalog.map((item) => item.cidr) };
     }
 
     return {
-      lines: trimmed
-        .split(/[\r\n,]+/)
-        .map((l) => l.trim())
-        .filter(Boolean),
+      lines: [],
+      error:
+        cfg.subnet_source_mode === 'manual'
+          ? 'Enter at least 1 IP address or CIDR in Manual Input'
+          : 'Select at least 1 CIDR from the Subnet Source list',
     };
   }
 
@@ -284,7 +398,7 @@ export class CFScannerService {
       return { ok: false, message: validationError };
     }
 
-    const subnetData = this.resolveSubnetLines(cfg.subnets);
+    const subnetData = this.resolveSubnetLines(cfg);
     if (subnetData.error) {
       return { ok: false, message: subnetData.error };
     }
@@ -315,6 +429,7 @@ export class CFScannerService {
     this.appendLog(`WS Header Host: ${cfg.host}`);
     this.appendLog(`WS Header Path : ${cfg.path}`);
     this.appendLog(`Address Port : ${cfg.port}`);
+    this.appendLog(`Subnet Source : ${cfg.subnet_source_mode} (${subnetData.lines.length} entries)`);
     this.appendLog(`Upload Test : ${cfg.upload === '1'}`);
     this.appendLog(`Fronting Request Test : ${cfg.fronting === '1'}`);
     this.appendLog(`Minimum Download Speed : ${cfg.download_speed}`);
