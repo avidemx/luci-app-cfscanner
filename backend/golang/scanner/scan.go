@@ -133,8 +133,10 @@ func scanner(ip string, Config config.Configuration, Worker config.Worker) *Scan
 func uploader(ip string, Upload *config.Upload, proxies map[string]string, result *ScanResult, metrics *scanMetrics) (*ScanResult, bool) {
 	var err error
 	nBytes := Upload.MinUlSpeed * 1000 * Upload.MaxUlTime
+	headerTimeout := time.Duration(Upload.MaxUlLatency*float64(time.Second)) + config.HTTPSetupGrace
+	requestTimeout := time.Duration((Upload.MaxUlTime+Upload.MaxUlLatency)*float64(time.Second)) + config.HTTPSetupGrace
 	metrics.uploadSpeed, metrics.uploadLatency, err = speedtest.UploadSpeedTest(int(nBytes), proxies,
-		time.Duration((Upload.MaxUlTime+Upload.MaxUlLatency)*float64(time.Second)))
+		headerTimeout, requestTimeout)
 
 	if err != nil {
 		ld := logger.ScannerManage{
@@ -180,8 +182,10 @@ func downloader(ip string, Download *config.Download, proxies map[string]string,
 	nBytes := Download.MinDlSpeed * 1000 * Download.MaxDlTime
 	var err error
 
+	headerTimeout := time.Duration(Download.MaxDlLatency*float64(time.Second)) + config.HTTPSetupGrace
+	requestTimeout := time.Duration((Download.MaxDlTime+Download.MaxDlLatency)*float64(time.Second)) + config.HTTPSetupGrace
 	metrics.downloadSpeed, metrics.downloadLatency, err = speedtest.DownloadSpeedTest(int(nBytes), proxies,
-		time.Duration((Download.MaxDlTime+Download.MaxDlLatency)*float64(time.Second)))
+		headerTimeout, requestTimeout)
 
 	if err != nil {
 		ld := logger.ScannerManage{
