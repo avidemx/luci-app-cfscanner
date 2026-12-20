@@ -104,11 +104,14 @@ return view.extend({
 			toggle.style.cssFloat = 'none';
 			toggle.style.position = 'static';
 			toggle.style.margin = '0';
-			toggle.disabled = this.busy;
+			toggle.disabled = false;
+			toggle.removeAttribute('disabled');
 		}
 
-		if (clearLogs)
-			clearLogs.disabled = this.logBusy;
+		if (clearLogs) {
+			clearLogs.disabled = false;
+			clearLogs.removeAttribute('disabled');
+		}
 	},
 
 	refresh: function() {
@@ -169,10 +172,8 @@ return view.extend({
 
 		this.busy = true;
 		var toggle = document.getElementById('cfscanner-toggle');
-		if (toggle) {
-			toggle.disabled = true;
+		if (toggle)
 			dom.content(toggle, _('Please wait...'));
-		}
 
 		return this.withTimeout(
 			callStatus(),
@@ -215,9 +216,13 @@ return view.extend({
 		this.logBusy = true;
 		var button = document.getElementById('cfscanner-clear-logs');
 		if (button)
-			button.disabled = true;
+			button.disabled = false;
 
-		return callClearLogs().then(function(reply) {
+		return this.withTimeout(
+			callClearLogs(),
+			10000,
+			_('Clear Logs request timed out')
+		).then(function(reply) {
 			if (!reply || !reply.ok)
 				throw new Error(reply && reply.message ?
 					reply.message : _('Unable to clear the log file'));
@@ -269,7 +274,6 @@ return view.extend({
 						'id': 'cfscanner-toggle',
 						'class': 'cbi-button',
 						'style': 'float:none;position:static;margin:0;',
-						'disabled': this.busy,
 						'click': ui.createHandlerFn(this, 'handleToggle')
 					}, status.running ? _('Stop Scan') : _('Start Scan'))
 				])
@@ -289,7 +293,6 @@ return view.extend({
 					E('button', {
 						'id': 'cfscanner-clear-logs',
 						'class': 'cbi-button',
-						'disabled': this.logBusy,
 						'click': ui.createHandlerFn(this, 'handleClearLogs')
 					}, _('Clear Logs'))
 				]),
