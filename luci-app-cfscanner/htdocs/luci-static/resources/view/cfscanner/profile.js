@@ -3,6 +3,7 @@
 'require rpc';
 'require uci';
 'require ui';
+'require dom';
 
 var callXrayStatus = rpc.declare({
 	object: 'cfscanner',
@@ -267,7 +268,10 @@ return view.extend({
 					activeSelect.appendChild(E('option', optAttrs,
 						prof.name + ' (' + prof.protocol.toUpperCase() + ' - ' + prof.host + ')'));
 				});
+				activeSelect.value = activeId || '';
 				activeSelect.disabled = self.busy;
+				if (!self.busy)
+					activeSelect.removeAttribute('disabled');
 				activeSummary.textContent = activeProf
 					? (_('Active endpoint: ') + activeProf.protocol.toUpperCase() + '://' + activeProf.host + ':' + activeProf.port + activeProf.path)
 					: _('Select a profile to apply it to the scanner.');
@@ -293,36 +297,42 @@ return view.extend({
 
 			profiles.forEach(function(prof) {
 				var isActive = prof.id === activeId;
-				var useBtn = E('button', {
+				var useAttrs = {
 					'type': 'button',
 					'class': 'cbi-button' + (isActive ? ' cbi-button-apply' : ''),
 					'aria-label': _('Use ') + prof.name,
-					'disabled': (self.busy || isActive) ? 'disabled' : null,
 					'click': function() {
 						selectProfile(prof.id);
 					}
-				}, isActive ? _('Selected') : _('Use'));
+				};
+				if (self.busy || isActive)
+					useAttrs.disabled = 'disabled';
+				var useBtn = E('button', useAttrs, isActive ? _('Selected') : _('Use'));
 
-				var editBtn = E('button', {
+				var editAttrs = {
 					'type': 'button',
 					'class': 'cbi-button',
 					'aria-label': _('Edit ') + prof.name,
-					'disabled': self.busy ? 'disabled' : null,
 					'click': function() {
 						populateForm(prof);
 						nameInput.focus();
 					}
-				}, _('Edit'));
+				};
+				if (self.busy)
+					editAttrs.disabled = 'disabled';
+				var editBtn = E('button', editAttrs, _('Edit'));
 
-				var delBtn = E('button', {
+				var delAttrs = {
 					'type': 'button',
 					'class': 'cbi-button cbi-button-remove',
 					'aria-label': _('Delete ') + prof.name,
-					'disabled': self.busy ? 'disabled' : null,
 					'click': function() {
 						deleteProfile(prof.id);
 					}
-				}, _('Delete'));
+				};
+				if (self.busy)
+					delAttrs.disabled = 'disabled';
+				var delBtn = E('button', delAttrs, _('Delete'));
 
 				var nameContent = [ E('strong', {}, prof.name) ];
 				if (isActive) {

@@ -137,7 +137,13 @@ return view.extend({
 
 		dom.content(selectEl, []);
 		if (profiles.length === 0) {
-			selectEl.appendChild(E('option', { 'value': '' }, _('No saved profiles yet')));
+			var currentHost = uci.get('cfscanner', 'main', 'host') || '';
+			var currentProto = String(uci.get('cfscanner', 'main', 'protocol') || 'vmess').toUpperCase();
+			var emptyLabel = currentHost
+				? (_('Current: ') + currentProto + ' - ' + currentHost + _(' (Unsaved)'))
+				: _('No saved profiles yet');
+			selectEl.appendChild(E('option', { 'value': '' }, emptyLabel));
+			selectEl.value = '';
 			selectEl.disabled = true;
 			return;
 		}
@@ -150,7 +156,11 @@ return view.extend({
 			selectEl.appendChild(E('option', attrs,
 				prof.name + ' (' + prof.protocol.toUpperCase() + ' - ' + prof.host + ')'));
 		});
-		selectEl.disabled = Boolean(this.profileBusy || locked);
+		selectEl.value = activeId || '';
+		var shouldDisable = Boolean(this.profileBusy || locked);
+		selectEl.disabled = shouldDisable;
+		if (!shouldDisable)
+			selectEl.removeAttribute('disabled');
 	},
 
 	handleProfileChange: function(ev) {
@@ -518,6 +528,10 @@ return view.extend({
 		});
 		this.renderProfileSelectOptions(profileSelect, Boolean(status.running || status.paused));
 
+		var profileUrl = (typeof L !== 'undefined' && L && typeof L.url === 'function')
+			? L.url('admin', 'services', 'cfscanner', 'profile')
+			: 'profile';
+
 		var root = E('div', { 'class': 'cbi-map' }, [
 			E('div', { 'class': 'cbi-section' }, [
 				E('h2', {}, _('Cloudflare Scanner')),
@@ -526,7 +540,12 @@ return view.extend({
 				E('div', { 'class': 'table' }, [
 					E('div', { 'class': 'tr' }, [
 						E('div', { 'class': 'td left' }, _('Active Profile')),
-						E('div', { 'class': 'td' }, [ profileSelect ])
+						E('div', { 'class': 'td' }, [
+							E('div', { 'style': 'display:flex;align-items:center;gap:10px;flex-wrap:wrap;' }, [
+								profileSelect,
+								E('a', { 'href': profileUrl }, _('Manage Profiles'))
+							])
+						])
 					]),
 					E('div', { 'class': 'tr' }, [
 						E('div', { 'class': 'td left' }, _('Status')),
