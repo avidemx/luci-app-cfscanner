@@ -86,15 +86,16 @@ jobs:
           set -euo pipefail
           cd backend/golang
           go mod download
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin
           GOOS=linux CGO_ENABLED=0 GOARCH="$GOARCH" GOARM="$GOARM" GOMIPS="$GOMIPS" \
-            go build -trimpath -ldflags="-s -w -buildid=" -o ../../cfscanner/files/cfscanner .
+            go build -trimpath -ldflags="-s -w -buildid=" -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
 
       - name: Build OpenWrt packages
         uses: openwrt/gh-action-sdk@main
         env:
           ARCH: ${{ matrix.arch }}-${{ matrix.release }}
           FEEDNAME: cfscanner
-          PACKAGES: cfscanner luci-app-cfscanner
+          PACKAGES: luci-app-cfscanner
           V: s
 
       - name: Collect and verify packages
@@ -104,16 +105,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find bin/packages -type f -name "*.$EXPECTED_EXT" \
-            \( -name '*cfscanner*' -o -name '*luci-app-cfscanner*' \) \
+          find bin/packages -type f -name "luci-app-cfscanner_*.$EXPECTED_EXT" \
             -exec cp -v {} dist/ \;
-          test "$(find dist -maxdepth 1 -type f -name "*.$EXPECTED_EXT" | wc -l)" -ge 2
+          test "$(find dist -maxdepth 1 -type f -name "*.$EXPECTED_EXT" | wc -l)" -eq 1
           find dist -maxdepth 1 -type f -printf '%f %s bytes\n'
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
-          name: cfscanner-${{ matrix.release }}-${{ matrix.arch }}
+          name: luci-app-cfscanner-${{ matrix.release }}-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 14
