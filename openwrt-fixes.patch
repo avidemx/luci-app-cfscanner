@@ -1,0 +1,237 @@
+--- a/backend/golang/speedtest/download.go	2026-12-20 03:43:57.000000000 +0000
++++ b/backend/golang/speedtest/download.go	2026-12-20 04:20:54.548232619 +0000
+@@ -59,6 +59,10 @@
+ 		}
+ 	}(resp.Body)
+ 
++	if resp.StatusCode != http.StatusOK {
++		return 0, 0, fmt.Errorf("unexpected download HTTP status: %d", resp.StatusCode)
++	}
++
+ 	_, err = io.ReadFull(resp.Body, data)
+ 	if err != nil {
+ 		return 0, 0, fmt.Errorf("error reading download body (total timeout %s): %w", totalTimeout, err)
+@@ -67,17 +71,20 @@
+ 	// Calculate download time and speed
+ 	totalTime := time.Since(startTime).Seconds()
+ 	cfTime := float64(0)
+-	serverTiming := resp.Header.Get("Server-Timing")
+-	if serverTiming != "" {
+-		timings := strings.Split(serverTiming, "=")
+-		if len(timings) > 1 {
+-			cfTiming, err := strconv.ParseFloat(timings[1], 64)
+-			if err == nil {
+-				cfTime = cfTiming / 1000.0
++	for _, part := range strings.Split(resp.Header.Get("Server-Timing"), ",") {
++		for _, token := range strings.Split(part, ";") {
++			token = strings.TrimSpace(token)
++			if strings.HasPrefix(token, "dur=") {
++				if cfTiming, parseErr := strconv.ParseFloat(strings.TrimPrefix(token, "dur="), 64); parseErr == nil && cfTiming >= 0 {
++					cfTime += cfTiming / 1000.0
++				}
+ 			}
+ 		}
+ 	}
+ 	downloadTime := totalTime - cfTime
++	if downloadTime < 0.001 {
++		downloadTime = 0.001
++	}
+ 	downloadSpeed := float64(nBytes) * 8 / (downloadTime * 1000000)
+ 
+ 	return downloadSpeed, downloadTime, nil
+--- a/backend/golang/speedtest/fronting.go	2026-12-20 03:43:57.000000000 +0000
++++ b/backend/golang/speedtest/fronting.go	2026-12-20 04:20:54.548424182 +0000
+@@ -44,7 +44,7 @@
+ 		Transport: &http.Transport{Proxy: http.ProxyURL(proxy),
+ 			TLSClientConfig: &tls.Config{
+ 				ServerName:         "speed.cloudflare.com",
+-				InsecureSkipVerify: true,
++				InsecureSkipVerify: false,
+ 			},
+ 		},
+ 	}
+--- a/backend/golang/speedtest/upload.go	2026-12-20 03:43:57.000000000 +0000
++++ b/backend/golang/speedtest/upload.go	2026-12-20 04:20:54.548345238 +0000
+@@ -47,22 +47,28 @@
+ 		}
+ 	}(resp.Body)
+ 
++	if resp.StatusCode != http.StatusOK {
++		_, _ = io.Copy(io.Discard, resp.Body)
++		return 0, 0, fmt.Errorf("unexpected upload HTTP status: %d", resp.StatusCode)
++	}
++	_, _ = io.Copy(io.Discard, resp.Body)
++
+ 	totalTime := time.Since(startTime).Seconds()
+ 	cfTime := float64(0)
+-
+-	serverTiming := resp.Header.Get("Server-Timing")
+-	if serverTiming != "" {
+-		timings := strings.Split(serverTiming, "=")
+-		if len(timings) > 1 {
+-			cfTiming, err := strconv.ParseFloat(timings[1], 64)
+-			if err == nil {
+-				cfTime = cfTiming / 1000.0
+-				fmt.Println(cfTime)
++	for _, part := range strings.Split(resp.Header.Get("Server-Timing"), ",") {
++		for _, token := range strings.Split(part, ";") {
++			token = strings.TrimSpace(token)
++			if strings.HasPrefix(token, "dur=") {
++				if cfTiming, parseErr := strconv.ParseFloat(strings.TrimPrefix(token, "dur="), 64); parseErr == nil && cfTiming >= 0 {
++					cfTime += cfTiming / 1000.0
++				}
+ 			}
+ 		}
+-
+ 	}
+ 	latency := totalTime - cfTime
++	if latency < 0.001 {
++		latency = 0.001
++	}
+ 	var mb float64 = float64(nBytes) * 8 / (1000000.0)
+ 	uploadSpeed := mb / latency
+ 
+--- a/backend/golang/utils/mean.go	2026-12-20 03:43:57.000000000 +0000
++++ b/backend/golang/utils/mean.go	2026-12-20 04:20:54.548048626 +0000
+@@ -14,15 +14,13 @@
+ }
+ 
+ func MeanJitter(latencies []float64) float64 {
+-	if len(latencies) < 1 {
++	if len(latencies) < 2 {
+ 		return 0
+ 	}
+ 
+ 	jitters := make([]float64, len(latencies)-1)
+-
+ 	for i := 1; i < len(latencies); i++ {
+ 		jitters[i-1] = math.Abs(latencies[i] - latencies[i-1])
+ 	}
+-
+-	return Mean(jitters) * 10 / float64(len(jitters))
++	return Mean(jitters)
+ }
+--- a/backend/golang/vpn/config.go	2026-12-20 03:43:57.000000000 +0000
++++ b/backend/golang/vpn/config.go	2026-12-20 04:20:54.547756725 +0000
+@@ -5,7 +5,6 @@
+ 	"CFScanner/utils"
+ 	"encoding/json"
+ 	"fmt"
+-	"github.com/xtls/xray-core/common/uuid"
+ 	"log"
+ 	"os"
+ 	"strconv"
+@@ -50,13 +49,7 @@
+ 
+ func createOutbound(C *configuration.Configuration, IP string) []Outbound {
+ 	serverPort, _ := strconv.Atoi(C.Config.AddressPort)
+-	streamUUID := uuid.New()
+-
+-	hostParts := strings.SplitN(C.Config.WsHeaderHost, ".", 2)
+ 	serverName := C.Config.WsHeaderHost
+-	if len(hostParts) == 2 && hostParts[1] != "" {
+-		serverName = fmt.Sprintf("%s.%s", streamUUID.String(), hostParts[1])
+-	}
+ 
+ 	streamSettings := StreamSettings{
+ 		Network:  "ws",
+@@ -130,28 +123,24 @@
+ 		log.Fatal("Marshal error", err)
+ 	}
+ 
+-	configPath := fmt.Sprintf("%s/config-%s.json", configuration.DIR, IP)
+-
+-	err = writeJSONToFile(configByte, configPath)
++	safeIP := strings.NewReplacer(":", "_", "/", "_").Replace(IP)
++	tmpFile, err := os.CreateTemp(configuration.DIR, fmt.Sprintf("config-%s-*.json", safeIP))
+ 	if err != nil {
++		log.Fatal("Failed to create temp config file", err)
++		return ""
++	}
++	configPath := tmpFile.Name()
++	if _, err = tmpFile.Write(configByte); err != nil {
++		_ = tmpFile.Close()
++		_ = os.Remove(configPath)
+ 		log.Fatal("Failed to write JSON to file", err)
+ 		return ""
+ 	}
+-
++	if err = tmpFile.Close(); err != nil {
++		_ = os.Remove(configPath)
++		log.Fatal("Failed to close temp config file", err)
++		return ""
++	}
+ 	return configPath
+ }
+ 
+-func writeJSONToFile(jsonBytes []byte, filename string) error {
+-	file, err := os.Create(filename)
+-	if err != nil {
+-		return err
+-	}
+-	defer file.Close()
+-
+-	_, err = file.Write(jsonBytes)
+-	if err != nil {
+-		return err
+-	}
+-
+-	return nil
+-}
+--- a/luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js	2026-12-20 03:43:57.000000000 +0000
++++ b/luci-app-cfscanner/htdocs/luci-static/resources/view/cfscanner/index.js	2026-12-20 04:20:54.548971803 +0000
+@@ -180,13 +180,14 @@
+ 				return Promise.resolve();
+ 
+ 			this.liveBusy = true;
++			var self = this;
+ 			return this.refreshLive().then(function() {
+-				this.liveBusy = false;
++				self.liveBusy = false;
+ 			}, function(err) {
+-				this.liveBusy = false;
++				self.liveBusy = false;
+ 				if (window.console && console.warn)
+ 					console.warn('CFScanner live polling failed:', err);
+-			}.bind(this));
++			});
+ 		}.bind(this);
+ 
+ 		poll.add(this.livePoll, 1);
+@@ -264,7 +265,7 @@
+ 		this.logBusy = true;
+ 		var button = document.getElementById('cfscanner-clear-logs');
+ 		if (button)
+-			button.disabled = false;
++			button.disabled = true;
+ 
+ 		return this.withTimeout(
+ 			callClearLogs(),
+--- a/luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner	2026-12-20 03:43:57.000000000 +0000
++++ b/luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner	2026-12-20 04:20:54.549129540 +0000
+@@ -92,10 +92,10 @@
+ 	[ -n "$pids" ] && kill -TERM $pids 2>/dev/null || true
+ 
+ 	attempt=0
+-	while [ "$attempt" -lt 24 ]; do
++	while [ "$attempt" -lt 6 ]; do
+ 		pids="$(scanner_pids)"
+ 		[ -z "$pids" ] && break
+-		sleep 0.25
++		sleep 1
+ 		attempt=$((attempt + 1))
+ 	done
+ 
+@@ -103,10 +103,10 @@
+ 	if [ -n "$pids" ]; then
+ 		kill -KILL $pids 2>/dev/null || true
+ 		attempt=0
+-		while [ "$attempt" -lt 8 ]; do
++		while [ "$attempt" -lt 2 ]; do
+ 			pids="$(scanner_pids)"
+ 			[ -z "$pids" ] && break
+-			sleep 0.25
++			sleep 1
+ 			attempt=$((attempt + 1))
+ 		done
+ 	fi
