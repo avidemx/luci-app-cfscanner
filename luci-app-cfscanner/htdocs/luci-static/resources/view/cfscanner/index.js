@@ -119,6 +119,52 @@ return view.extend({
 			.then(this.updatePanels.bind(this));
 	},
 
+	refreshLive: function() {
+		var self = this;
+		var tasks = [];
+
+		tasks.push(callLogs().then(function(logs) {
+			var panel = document.getElementById('cfscanner-logs');
+			if (!panel)
+				return;
+
+			var follow = !self.logsInitialized ||
+				panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 40;
+			dom.content(panel, logs.content || _('No log output yet.'));
+			if (follow)
+				panel.scrollTop = panel.scrollHeight;
+			self.logsInitialized = true;
+		}).catch(function(err) {
+			if (window.console && console.warn)
+				console.warn('CFScanner live log update failed:', err);
+		}));
+
+		tasks.push(callStatus().then(function(status) {
+			dom.content(document.getElementById('cfscanner-state'),
+				status.running ? _('Running') : _('Stopped'));
+			dom.content(document.getElementById('cfscanner-success'),
+				String(status.successful || 0));
+			dom.content(document.getElementById('cfscanner-total'),
+				String(status.total || 0));
+			var toggle = document.getElementById('cfscanner-toggle');
+			if (toggle && !self.busy)
+				dom.content(toggle, status.running ? _('Stop Scan') : _('Start Scan'));
+		}).catch(function(err) {
+			if (window.console && console.warn)
+				console.warn('CFScanner live status update failed:', err);
+		}));
+
+		tasks.push(callResults().then(function(results) {
+			dom.content(document.getElementById('cfscanner-results'),
+				results.content || _('No completed scan result yet.'));
+		}).catch(function(err) {
+			if (window.console && console.warn)
+				console.warn('CFScanner live results update failed:', err);
+		}));
+
+		return Promise.all(tasks);
+	},
+
 	startLiveUpdates: function() {
 		if (this.livePoll)
 			poll.remove(this.livePoll);
@@ -134,11 +180,13 @@ return view.extend({
 				return Promise.resolve();
 
 			this.liveBusy = true;
-			return this.refresh().then(function() {
+			return this.refreshLive().then(function() {
 				this.liveBusy = false;
-			}.bind(this), function() {
+			}, function(err) {
 				this.liveBusy = false;
-			});
+				if (window.console && console.warn)
+					console.warn('CFScanner live polling failed:', err);
+			}.bind(this));
 		}.bind(this);
 
 		poll.add(this.livePoll, 1);
@@ -303,7 +351,12 @@ return view.extend({
 			])
 		]);
 
-		this.startLiveUpdates();
+		// LuCI's poll loop executes its first callback synchronously from poll.add().
+		// Defer registration until the view root has been attached to the document.
+		window.setTimeout(function() {
+			if (document.getElementById('cfscanner-logs'))
+				this.startLiveUpdates();
+		}.bind(this), 100);
 		return root;
 	}
 });
