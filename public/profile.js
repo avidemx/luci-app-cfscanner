@@ -20,6 +20,12 @@
     el.appendChild(p);
     container.innerHTML = '';
     container.appendChild(el);
+
+    window.setTimeout(function () {
+      if (el.parentNode === container) {
+        container.removeChild(el);
+      }
+    }, type === 'error' ? 6000 : 2500);
   }
 
   function isIpLiteral(value) {

@@ -43,6 +43,7 @@ func run() *cobra.Command {
 		Short:   codename,
 		Version: version,
 		Run: func(cmd *cobra.Command, args []string) {
+			scanner.InitPauseSignal()
 			fmt.Println(VersionStatement())
 
 			if Vpn {

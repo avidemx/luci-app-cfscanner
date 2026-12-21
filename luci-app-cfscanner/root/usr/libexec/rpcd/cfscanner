@@ -133,8 +133,17 @@ emit_results() {
 	json_dump
 }
 
+step_sleep() {
+	if sleep 0.25 2>/dev/null; then
+		echo 1
+	else
+		sleep 1
+		echo 4
+	fi
+}
+
 stop_scanner() {
-	local attempt=0 pids=''
+	local attempt=0 pids='' inc=1
 
 	# Signal only the actual Go scanner executable, not rpcd or this helper.
 	pids="$(scanner_pids)"
@@ -144,8 +153,8 @@ stop_scanner() {
 	while [ "$attempt" -lt 24 ]; do
 		pids="$(scanner_pids)"
 		[ -z "$pids" ] && break
-		sleep 0.25
-		attempt=$((attempt + 1))
+		inc="$(step_sleep)"
+		attempt=$((attempt + inc))
 	done
 
 	pids="$(scanner_pids)"
@@ -155,8 +164,8 @@ stop_scanner() {
 		while [ "$attempt" -lt 8 ]; do
 			pids="$(scanner_pids)"
 			[ -z "$pids" ] && break
-			sleep 0.25
-			attempt=$((attempt + 1))
+			inc="$(step_sleep)"
+			attempt=$((attempt + inc))
 		done
 	fi
 
@@ -190,21 +199,25 @@ emit_start() {
 }
 
 emit_pause() {
-	local ok=0 message='Scan paused' pids='' attempt=0
+	local ok=0 message='Scan paused' pids='' attempt=0 inc=1
 	pids="$(scanner_pids)"
 	if [ -z "$pids" ]; then
-		message='Scanner is not running'
+		if [ -r "$CHECKPOINT_FILE" ] && [ -r "$REMAINING_FILE" ]; then
+			ok=1
+		else
+			message='Scanner is not running'
+		fi
 	else
 		kill -USR1 $pids 2>/dev/null || true
 		attempt=0
-		while [ "$attempt" -lt 24 ]; do
+		while [ "$attempt" -lt 60 ]; do
 			pids="$(scanner_pids)"
 			if [ -z "$pids" ] && [ -r "$CHECKPOINT_FILE" ] && [ -r "$REMAINING_FILE" ]; then
 				ok=1
 				break
 			fi
-			sleep 0.25
-			attempt=$((attempt + 1))
+			inc="$(step_sleep)"
+			attempt=$((attempt + inc))
 		done
 		[ "$ok" = "1" ] || message='Scanner could not be paused cleanly'
 	fi

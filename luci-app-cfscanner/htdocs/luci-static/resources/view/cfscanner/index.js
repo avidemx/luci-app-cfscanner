@@ -200,7 +200,6 @@ return view.extend({
 		}).then(function() {
 			if (ui && ui.changes && typeof ui.changes.update === 'function')
 				ui.changes.update();
-			ui.addNotification(null, E('p', {}, _('Active profile switched to: ') + target.name));
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, _('Unable to switch profile: ') + (err && err.message ? err.message : String(err))), 'error');
 		}).finally(function() {
@@ -265,8 +264,9 @@ return view.extend({
 			toggle.style.cssFloat = 'none';
 			toggle.style.position = 'static';
 			toggle.style.margin = '0';
-			toggle.disabled = false;
-			toggle.removeAttribute('disabled');
+			toggle.disabled = !!this.busy;
+			if (!this.busy)
+				toggle.removeAttribute('disabled');
 		}
 
 		if (stopBtn) {
@@ -403,8 +403,10 @@ return view.extend({
 		this.busy = true;
 		var toggle = document.getElementById('cfscanner-toggle');
 		var stopBtn = document.getElementById('cfscanner-stop');
-		if (toggle)
+		if (toggle) {
 			dom.content(toggle, _('Please wait...'));
+			toggle.disabled = true;
+		}
 		if (stopBtn)
 			stopBtn.disabled = true;
 
@@ -415,46 +417,41 @@ return view.extend({
 		).then(function(status) {
 			var isRunning = !!(status && status.running);
 			var isPaused = !!(status && status.paused);
-			var action, expectedRunning, expectedPaused, actionMessage, doneMessage;
+			var action, expectedRunning, expectedPaused, actionMessage;
 
 			if (isRunning) {
 				action = callPause;
 				expectedRunning = false;
 				expectedPaused = true;
 				actionMessage = _('Pause request timed out; try again');
-				doneMessage = _('Scanner paused');
 			} else if (isPaused) {
 				action = callResume;
 				expectedRunning = true;
 				expectedPaused = false;
 				actionMessage = _('Timed out while resuming the scanner');
-				doneMessage = _('Scanner resumed');
 			} else {
 				action = callStart;
 				expectedRunning = true;
 				expectedPaused = false;
 				actionMessage = _('Timed out while starting the scanner');
-				doneMessage = _('Scanner started');
 			}
 
-			return this.withTimeout(action(), 15000, actionMessage)
+			return this.withTimeout(action(), 25000, actionMessage)
 				.then(function(reply) {
 					if (!reply || !reply.ok)
 						throw new Error(reply && reply.message ?
 							reply.message : _('The service request was rejected'));
 
 					return this.waitForState(expectedRunning, expectedPaused, 40);
-				}.bind(this)).then(function() {
-					ui.addNotification(null, E('p', {}, doneMessage));
-				});
+				}.bind(this));
 		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
-				_('Unable to change scanner state: ') + err));
+				_('Unable to change scanner state: ') + err), 'error');
 		}).then(function() {
 			this.busy = false;
 			return this.refresh().catch(function(err) {
 				ui.addNotification(null, E('p', {},
-					_('Unable to refresh scanner status: ') + err));
+					_('Unable to refresh scanner status: ') + err), 'error');
 			});
 		}.bind(this));
 	},
@@ -466,14 +463,16 @@ return view.extend({
 		this.busy = true;
 		var toggle = document.getElementById('cfscanner-toggle');
 		var stopBtn = document.getElementById('cfscanner-stop');
-		if (toggle)
+		if (toggle) {
 			dom.content(toggle, _('Please wait...'));
+			toggle.disabled = true;
+		}
 		if (stopBtn)
 			stopBtn.disabled = true;
 
 		return this.withTimeout(
 			callStop(),
-			15000,
+			25000,
 			_('Stop request timed out; try again')
 		).then(function(reply) {
 			if (!reply || !reply.ok)
@@ -481,16 +480,14 @@ return view.extend({
 					reply.message : _('The service request was rejected'));
 
 			return this.waitForState(false, false, 40);
-		}.bind(this)).then(function() {
-			ui.addNotification(null, E('p', {}, _('Scanner stopped')));
-		}).catch(function(err) {
+		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
-				_('Unable to stop scanner: ') + err));
+				_('Unable to stop scanner: ') + err), 'error');
 		}).then(function() {
 			this.busy = false;
 			return this.refresh().catch(function(err) {
 				ui.addNotification(null, E('p', {},
-					_('Unable to refresh scanner status: ') + err));
+					_('Unable to refresh scanner status: ') + err), 'error');
 			});
 		}.bind(this));
 	},
@@ -514,11 +511,9 @@ return view.extend({
 					reply.message : _('Unable to clear the log file'));
 
 			this.logsInitialized = false;
-			ui.addNotification(null, E('p', {},
-				reply.message || _('Recent logs cleared')));
 		}.bind(this)).catch(function(err) {
 			ui.addNotification(null, E('p', {},
-				_('Unable to clear recent logs: ') + err));
+				_('Unable to clear recent logs: ') + err), 'error');
 		}).then(function() {
 			this.logBusy = false;
 			return this.refresh();

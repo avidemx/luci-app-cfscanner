@@ -246,7 +246,7 @@
 
     if (toggle) {
       toggle.textContent = state.busy ? 'Please wait...' : toggleLabel(status);
-      toggle.disabled = false;
+      toggle.disabled = Boolean(state.busy);
     }
 
     if (stopBtn) {
@@ -359,7 +359,10 @@
 
     var toggle = document.getElementById('cfscanner-toggle');
     var stopBtn = document.getElementById('cfscanner-stop');
-    if (toggle) toggle.textContent = 'Please wait...';
+    if (toggle) {
+      toggle.textContent = 'Please wait...';
+      toggle.disabled = true;
+    }
     if (stopBtn) stopBtn.disabled = true;
 
     withTimeout(
@@ -369,37 +372,32 @@
     ).then(function (status) {
       var isRunning = Boolean(status && status.running);
       var isPaused = Boolean(status && status.paused);
-      var action, expectedRunning, expectedPaused, actionMessage, doneMessage;
+      var action, expectedRunning, expectedPaused, actionMessage;
 
       if (isRunning) {
         action = callPause;
         expectedRunning = false;
         expectedPaused = true;
         actionMessage = 'Pause request timed out; try again';
-        doneMessage = 'Scanner paused';
       } else if (isPaused) {
         action = callResume;
         expectedRunning = true;
         expectedPaused = false;
         actionMessage = 'Timed out while resuming the scanner';
-        doneMessage = 'Scanner resumed';
       } else {
         action = callStart;
         expectedRunning = true;
         expectedPaused = false;
         actionMessage = 'Timed out while starting the scanner';
-        doneMessage = 'Scanner started';
       }
 
-      return withTimeout(action(), 15000, actionMessage).then(function (reply) {
+      return withTimeout(action(), 25000, actionMessage).then(function (reply) {
         if (!reply || !reply.ok) {
           throw new Error(reply && reply.message
             ? reply.message
             : 'The service request was rejected');
         }
         return waitForState(expectedRunning, expectedPaused, 40);
-      }).then(function () {
-        addNotification(doneMessage, 'success');
       });
     }).catch(function (err) {
       addNotification('Unable to change scanner state: ' + err.message, 'error');
@@ -417,12 +415,15 @@
 
     var toggle = document.getElementById('cfscanner-toggle');
     var stopBtn = document.getElementById('cfscanner-stop');
-    if (toggle) toggle.textContent = 'Please wait...';
+    if (toggle) {
+      toggle.textContent = 'Please wait...';
+      toggle.disabled = true;
+    }
     if (stopBtn) stopBtn.disabled = true;
 
     withTimeout(
       callStop(),
-      15000,
+      25000,
       'Stop request timed out; try again'
     ).then(function (reply) {
       if (!reply || !reply.ok) {
@@ -431,8 +432,6 @@
           : 'The service request was rejected');
       }
       return waitForState(false, false, 40);
-    }).then(function () {
-      addNotification('Scanner stopped', 'success');
     }).catch(function (err) {
       addNotification('Unable to stop scanner: ' + err.message, 'error');
     }).finally(function () {
@@ -458,7 +457,6 @@
           : 'Unable to clear the log file');
       }
       state.logsInitialized = false;
-      addNotification(reply.message || 'Recent logs cleared', 'success');
     }).catch(function (err) {
       addNotification('Unable to clear recent logs: ' + err.message, 'error');
     }).finally(function () {
@@ -484,7 +482,6 @@
         profileSelect.disabled = true;
         callSelectProfile(nextId).then(function (reply) {
           renderProfileSelect(reply, { running: false, paused: false });
-          addNotification((reply && reply.message) || 'Active profile updated', 'success');
         }).catch(function (err) {
           addNotification('Unable to switch profile: ' + err.message, 'error');
         }).finally(function () {

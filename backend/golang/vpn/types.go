@@ -58,7 +58,7 @@ func (w ScanWorker) Close() error {
 		select {
 		case <-done:
 			return nil
-		case <-time.After(2 * time.Second):
+		case <-time.After(750 * time.Millisecond):
 			_ = w.Cmd.Process.Kill()
 			<-done
 			return nil

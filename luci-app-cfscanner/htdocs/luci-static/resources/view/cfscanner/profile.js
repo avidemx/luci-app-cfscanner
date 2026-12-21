@@ -26,6 +26,17 @@ var callUciCommit = rpc.declare({
 var UUID_REGEX = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
 var DNS_HOST_REGEX = /^[A-Za-z0-9.-]+$/;
 
+function showTransientNotice(message, type) {
+	var node = ui.addNotification(null, E('p', {}, message), type || 'info');
+	if (node && type !== 'error') {
+		window.setTimeout(function() {
+			if (node.parentNode)
+				node.parentNode.removeChild(node);
+		}, 2500);
+	}
+	return node;
+}
+
 function normalizePath(value, network) {
 	var trimmed = String(value || '').trim();
 	if (network === 'grpc')
@@ -593,7 +604,7 @@ return view.extend({
 			self.syncMainWithProfile(target);
 
 			self.commitUciChanges().then(function() {
-				ui.addNotification(null, E('p', {}, _('Active profile switched to: ') + target.name), 'info');
+				showTransientNotice(_('Active profile switched to: ') + target.name, 'info');
 			}).catch(function(err) {
 				ui.addNotification(null, E('p', {}, _('Unable to switch profile: ') + (err && err.message ? err.message : String(err))), 'error');
 			}).finally(function() {
@@ -622,7 +633,7 @@ return view.extend({
 			self.commitUciChanges().then(function() {
 				if (self.editingProfileId === id)
 					startNewProfile();
-				ui.addNotification(null, E('p', {}, target ? (_('Deleted profile: ') + target.name) : _('Profile deleted')), 'info');
+				showTransientNotice(target ? (_('Deleted profile: ') + target.name) : _('Profile deleted'), 'info');
 			}).catch(function(err) {
 				ui.addNotification(null, E('p', {}, _('Unable to delete profile: ') + (err && err.message ? err.message : String(err))), 'error');
 			}).finally(function() {
@@ -685,7 +696,7 @@ return view.extend({
 
 			self.commitUciChanges().then(function() {
 				startNewProfile();
-				ui.addNotification(null, E('p', {}, isEdit ? _('Profile updated.') : _('Profile saved.')), 'info');
+				showTransientNotice(isEdit ? _('Profile updated.') : _('Profile saved.'), 'info');
 			}).catch(function(err) {
 				ui.addNotification(null, E('p', {}, _('Unable to save profile: ') + (err && err.message ? err.message : String(err))), 'error');
 			}).finally(function() {
@@ -713,7 +724,7 @@ return view.extend({
 				path: parsed.data.path
 			});
 			linkInput.value = '';
-			ui.addNotification(null, E('p', {}, _('Link imported into form. Review settings and click Save Profile.')), 'info');
+			showTransientNotice(_('Link imported into form. Review settings and click Save Profile.'), 'info');
 		});
 		newBtn.addEventListener('click', startNewProfile);
 		cancelBtn.addEventListener('click', startNewProfile);
@@ -890,7 +901,10 @@ return view.extend({
 
 			if (notify) {
 				var type = !res.latest_version ? 'error' : (res.update_available ? 'info' : 'notice');
-				ui.addNotification(null, E('p', res.message || _('Xray status refreshed')), type);
+				if (type === 'error')
+					ui.addNotification(null, E('p', res.message || _('Xray status refreshed')), 'error');
+				else
+					showTransientNotice(res.message || _('Xray status refreshed'), type);
 			}
 		}
 
@@ -929,7 +943,7 @@ return view.extend({
 			callXrayUpdate().then(function(res) {
 				res = res || {};
 				if (res.ok) {
-					ui.addNotification(null, E('p', res.message || _('Xray-core updated successfully')), 'info');
+					showTransientNotice(res.message || _('Xray-core updated successfully'), 'info');
 					applyStatus({
 						installed: Boolean(res.installed_version),
 						installed_version: res.installed_version || '',

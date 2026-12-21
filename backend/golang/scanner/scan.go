@@ -506,6 +506,33 @@ func maybeClearLogFile(path string, maxLines int) (bool, error) {
 	return true, nil
 }
 
+var (
+	earlyPauseOnce sync.Once
+	earlyPauseFlag int32
+	earlyPauseMu   sync.Mutex
+	earlyPauseFunc func()
+)
+
+// InitPauseSignal registers the SIGUSR1 handler once at process startup so
+// pausing while subnets/checkpoints are still loading never kills the process.
+func InitPauseSignal() {
+	earlyPauseOnce.Do(func() {
+		sigCh := make(chan os.Signal, 4)
+		signal.Notify(sigCh, syscall.SIGUSR1)
+		go func() {
+			for range sigCh {
+				atomic.StoreInt32(&earlyPauseFlag, 1)
+				earlyPauseMu.Lock()
+				fn := earlyPauseFunc
+				earlyPauseMu.Unlock()
+				if fn != nil {
+					fn()
+				}
+			}
+		}()
+	})
+}
+
 func Start(C config.Configuration, Worker config.Worker, ipList []string, threadsCount int) {
 	_ = StartWithResume(C, Worker, ipList, threadsCount, len(ipList), 0, nil)
 }
@@ -517,6 +544,8 @@ func StartWithResume(
 	threadsCount, totalIPs, initialScanned int,
 	initialResults [][]string,
 ) bool {
+	InitPauseSignal()
+
 	if threadsCount < 1 {
 		threadsCount = 1
 	}
@@ -568,16 +597,22 @@ func StartWithResume(
 	defer pauseCancel()
 
 	var pauseFlag int32
-	sigCh := make(chan os.Signal, 2)
-	signal.Notify(sigCh, syscall.SIGUSR1)
-	defer signal.Stop(sigCh)
-	go func() {
-		select {
-		case <-sigCh:
-			atomic.StoreInt32(&pauseFlag, 1)
-			pauseCancel()
-		case <-pauseCtx.Done():
-		}
+	triggerPause := func() {
+		atomic.StoreInt32(&pauseFlag, 1)
+		pauseCancel()
+	}
+
+	earlyPauseMu.Lock()
+	earlyPauseFunc = triggerPause
+	if atomic.LoadInt32(&earlyPauseFlag) != 0 {
+		triggerPause()
+	}
+	earlyPauseMu.Unlock()
+
+	defer func() {
+		earlyPauseMu.Lock()
+		earlyPauseFunc = nil
+		earlyPauseMu.Unlock()
 	}()
 
 	scannedCount := int64(initialScanned)

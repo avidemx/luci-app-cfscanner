@@ -159,7 +159,13 @@ return view.extend({
 		}).then(function() {
 			if (ui && ui.changes && typeof ui.changes.update === 'function')
 				ui.changes.update();
-			ui.addNotification(null, E('p', {}, _('Subnet Source saved: ') + savedSummary + '. Start a scan from the Dashboard tab.'), 'info');
+			var noticeNode = ui.addNotification(null, E('p', {}, _('Subnet Source saved: ') + savedSummary + '. Start a scan from the Dashboard tab.'), 'info');
+			if (noticeNode) {
+				window.setTimeout(function() {
+					if (noticeNode.parentNode)
+						noticeNode.parentNode.removeChild(noticeNode);
+				}, 2500);
+			}
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, _('Unable to save Subnet Source: ') + (err && err.message ? err.message : String(err))), 'error');
 		});
