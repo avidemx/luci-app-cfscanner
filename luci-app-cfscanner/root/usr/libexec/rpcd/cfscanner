@@ -285,21 +285,84 @@ emit_subnets() {
 	json_dump
 }
 
-xray_arch_asset() {
-	case "$(uname -m)" in
-		x86_64|amd64) echo "Xray-linux-64.zip" ;;
-		i386|i486|i586|i686) echo "Xray-linux-32.zip" ;;
-		aarch64|arm64) echo "Xray-linux-arm64-v8a.zip" ;;
-		armv7l|armv7) echo "Xray-linux-arm32-v7a.zip" ;;
-		armv6l|armv6) echo "Xray-linux-arm32-v6.zip" ;;
-		armv5*) echo "Xray-linux-arm32-v5.zip" ;;
-		mipsel|mipsle) echo "Xray-linux-mips32le.zip" ;;
-		mips) echo "Xray-linux-mips32.zip" ;;
-		mips64el|mips64le) echo "Xray-linux-mips64le.zip" ;;
-		mips64) echo "Xray-linux-mips64.zip" ;;
-		riscv64) echo "Xray-linux-riscv64.zip" ;;
-		*) echo "" ;;
+detect_openwrt_arch() {
+	local arch=''
+	if [ -r /usr/share/cfscanner/arch ]; then
+		arch="$(tr -d ' \t\r\n' < /usr/share/cfscanner/arch 2>/dev/null || true)"
+	fi
+	if [ -z "$arch" ] && [ -r /etc/openwrt_release ]; then
+		arch="$(sed -n "s/^DISTRIB_ARCH=['\"]\{0,1\}\([^'\"]*\)['\"]\{0,1\}$/\1/p" /etc/openwrt_release 2>/dev/null | head -n 1)"
+	fi
+	if [ -z "$arch" ]; then
+		arch="$(uname -m 2>/dev/null || true)"
+	fi
+	printf '%s\n' "$arch"
+}
+
+xray_asset_candidates() {
+	local arch="${1:-$(detect_openwrt_arch)}"
+	case "$arch" in
+		x86_64|amd64)
+			echo "Xray-linux-64.zip"
+			;;
+		i386*|i486*|i586*|i686*|x86)
+			echo "Xray-linux-32.zip"
+			;;
+		aarch64*|arm64*)
+			echo "Xray-linux-arm64-v8a.zip"
+			;;
+		arm_cortex-a7*|arm_cortex-a8*|arm_cortex-a9*|arm_cortex-a15*|armv7*)
+			echo "Xray-linux-arm32-v7a.zip"
+			;;
+		arm_mpcore*|arm_arm11*|armv6*)
+			echo "Xray-linux-arm32-v6.zip"
+			;;
+		arm_fa526*|arm_xscale*|arm_arm926*|armv5*)
+			echo "Xray-linux-arm32-v5.zip"
+			;;
+		mips64el*|mips64le*)
+			echo "Xray-linux-mips64le.zip"
+			;;
+		mips64*)
+			echo "Xray-linux-mips64.zip"
+			;;
+		mipsel*|mipsle*)
+			echo "Xray-linux-mips32le-softfloat.zip"
+			echo "Xray-linux-mips32le.zip"
+			;;
+		mips_*|mips)
+			echo "Xray-linux-mips32-softfloat.zip"
+			echo "Xray-linux-mips32.zip"
+			;;
+		riscv64*)
+			echo "Xray-linux-riscv64.zip"
+			;;
+		*)
+			;;
 	esac
+}
+
+xray_arch_asset() {
+	local arch='' body='' cand=''
+	arch="$(detect_openwrt_arch)"
+	body="${1:-}"
+	for cand in $(xray_asset_candidates "$arch"); do
+		if [ -z "$body" ]; then
+			echo "$cand"
+			return 0
+		fi
+		case "$body" in
+			*"\"$cand\""*)
+				echo "$cand"
+				return 0
+				;;
+		esac
+	done
+	# Fallback to first candidate if release JSON did not list assets.
+	for cand in $(xray_asset_candidates "$arch"); do
+		echo "$cand"
+		return 0
+	done
 }
 
 find_xray_bin() {
@@ -318,17 +381,25 @@ xray_installed_version() {
 	"$bin" version 2>/dev/null | sed -n 's/.*[Xx]ray[[:space:]]\{1,\}v\{0,1\}\([0-9][0-9.]*\).*/v\1/p' | head -n 1
 }
 
-fetch_latest_xray_tag() {
+fetch_latest_xray_json() {
 	local api_url='https://api.github.com/repos/XTLS/Xray-core/releases/latest'
-	local body=''
 	if command -v curl >/dev/null 2>&1; then
-		body="$(curl -fsSL --max-time 10 -H 'User-Agent: luci-app-cfscanner' "$api_url" 2>/dev/null || true)"
+		curl -fsSL --max-time 10 -H 'User-Agent: luci-app-cfscanner' "$api_url" 2>/dev/null || true
 	elif command -v uclient-fetch >/dev/null 2>&1; then
-		body="$(uclient-fetch -qO- "$api_url" 2>/dev/null || true)"
+		uclient-fetch -qO- "$api_url" 2>/dev/null || true
 	else
-		body="$(wget -qO- -T 10 "$api_url" 2>/dev/null || true)"
+		wget -qO- -T 10 "$api_url" 2>/dev/null || true
 	fi
-	printf '%s\n' "$body" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\(v[0-9][0-9A-Za-z._-]*\)".*/\1/p' | head -n 1
+}
+
+extract_xray_tag() {
+	printf '%s\n' "$1" | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\(v[0-9][0-9A-Za-z._-]*\)".*/\1/p' | head -n 1
+}
+
+fetch_latest_xray_tag() {
+	local body=''
+	body="$(fetch_latest_xray_json)"
+	extract_xray_tag "$body"
 }
 
 download_file() {
@@ -362,18 +433,22 @@ version_gt() {
 }
 
 emit_xray_status() {
-	local bin='' inst='' latest='' asset='' installed=0 update_avail=0 msg=''
-	asset="$(xray_arch_asset)"
+	local bin='' inst='' release_json='' latest='' asset='' arch='' installed=0 update_avail=0 msg=''
+	arch="$(detect_openwrt_arch)"
 	bin="$(find_xray_bin)"
 	inst="$(xray_installed_version "$bin")"
 	[ -n "$inst" ] && installed=1
 
-	latest="$(fetch_latest_xray_tag)"
-	if [ -z "$latest" ]; then
+	release_json="$(fetch_latest_xray_json)"
+	latest="$(extract_xray_tag "$release_json")"
+	asset="$(xray_arch_asset "$release_json")"
+	if [ -z "$asset" ]; then
+		msg="Unsupported CPU architecture: $arch"
+	elif [ -z "$latest" ]; then
 		msg="Unable to fetch latest official Xray release"
 	elif [ "$installed" = "0" ]; then
 		update_avail=1
-		msg="Official release $latest is available to install"
+		msg="Official release $latest is available to install ($asset)"
 	elif version_gt "$latest" "$inst"; then
 		update_avail=1
 		msg="Update available: $inst -> $latest"
@@ -393,13 +468,14 @@ emit_xray_status() {
 }
 
 emit_xray_update() {
-	local asset='' latest='' tmpdir='' zip='' url='' newver='' ok=0 msg=''
+	local arch='' release_json='' asset='' latest='' tmpdir='' zip='' url='' newver='' ok=0 msg=''
+	arch="$(detect_openwrt_arch)"
 	asset="$(xray_arch_asset)"
 	if [ -z "$asset" ]; then
 		json_init
 		json_add_boolean ok 0
 		json_add_string installed_version ""
-		json_add_string message "Unsupported CPU architecture: $(uname -m)"
+		json_add_string message "Unsupported CPU architecture: $arch"
 		json_dump
 		return
 	fi
@@ -413,7 +489,9 @@ emit_xray_update() {
 		return
 	fi
 
-	latest="$(fetch_latest_xray_tag)"
+	release_json="$(fetch_latest_xray_json)"
+	latest="$(extract_xray_tag "$release_json")"
+	asset="$(xray_arch_asset "$release_json")"
 	if ! printf '%s\n' "$latest" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9]+)*$'; then
 		json_init
 		json_add_boolean ok 0
@@ -434,13 +512,13 @@ emit_xray_update() {
 			newver="$(xray_installed_version /usr/bin/xray)"
 			if [ -n "$newver" ]; then
 				ok=1
-				msg="Xray-core updated to $newver"
+				msg="Xray-core updated to $newver ($asset)"
 			else
 				msg="Installed Xray binary failed version verification"
 			fi
 		else
 			rm -f /usr/bin/xray.new
-			msg="Failed to move Xray binary into /usr/bin/xray"
+			msg="Failed to move Xray binary into /usr/bin/xray (check free flash space)"
 		fi
 	else
 		msg="Failed to download or extract $asset from official GitHub release $latest"

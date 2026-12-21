@@ -1,0 +1,317 @@
+name: Build & Publish luci-app-cfscanner (OpenWrt 24 & 25)
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_24_version:
+        description: "OpenWrt 24.10 release version"
+        required: false
+        default: "24.10.8"
+        type: string
+      openwrt_25_version:
+        description: "OpenWrt 25.12 release version"
+        required: false
+        default: "25.12.6"
+        type: string
+      publish_release:
+        description: "Publish built packages to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - "luci-app-cfscanner/**"
+      - "backend/golang/**"
+      - ".github/workflows/build-release.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: luci-app-cfscanner-release
+  cancel-in-progress: true
+
+jobs:
+  test-go:
+    name: Verify layout & test Go source
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      pkg_version: ${{ steps.meta.outputs.pkg_version }}
+      pkg_release: ${{ steps.meta.outputs.pkg_release }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify unified package layout & read version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f luci-app-cfscanner/Makefile
+          test -f backend/golang/go.mod
+          pkg_ver="$(sed -n 's/^PKG_VERSION:=//p' luci-app-cfscanner/Makefile | tr -d '[:space:]')"
+          pkg_rel="$(sed -n 's/^PKG_RELEASE:=//p' luci-app-cfscanner/Makefile | tr -d '[:space:]')"
+          test -n "$pkg_ver"
+          test -n "$pkg_rel"
+          test "$(sed -n 's/^LUCI_PKGARCH:=//p' luci-app-cfscanner/Makefile)" = '$(ARCH_PACKAGES)'
+          grep -q 'call BuildPackage' luci-app-cfscanner/Makefile
+          test ! -f cfscanner/Makefile
+          echo "pkg_version=$pkg_ver" >> "$GITHUB_OUTPUT"
+          echo "pkg_release=$pkg_rel" >> "$GITHUB_OUTPUT"
+          echo "release_tag=v${pkg_ver}-r${pkg_rel}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.20.14"
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Test Go source
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          go mod download
+          go test ./...
+
+  build:
+    name: OpenWrt ${{ matrix.openwrt_branch }} / ${{ matrix.spec.target }}-${{ matrix.spec.subtarget }} (${{ matrix.spec.output_arch || matrix.spec.arch }})
+    needs: test-go
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        openwrt_branch: ["24.10", "25.12"]
+        spec:
+          - target: "ramips"
+            subtarget: "mt7621"
+            arch: "mipsel_24kc"
+            goarch: "mipsle"
+            gomips: "softfloat"
+          - target: "ath79"
+            subtarget: "generic"
+            arch: "mips_24kc"
+            goarch: "mips"
+            gomips: "softfloat"
+          - target: "sunxi"
+            subtarget: "cortexa53"
+            arch: "aarch64_cortex-a53"
+            goarch: "arm64"
+          - target: "rockchip"
+            subtarget: "armv8"
+            arch: "aarch64_generic"
+            goarch: "arm64"
+          - target: "sunxi"
+            subtarget: "cortexa7"
+            arch: "arm_cortex-a7_neon-vfpv4"
+            output_arch: "arm_cortex-a7_neon-vfpv4"
+            goarch: "arm"
+            goarm: "7"
+          - target: "mvebu"
+            subtarget: "cortexa9"
+            arch: "arm_cortex-a9_vfpv3-d16"
+            output_arch: "arm_cortex-a9"
+            runtime_arch: "arm_cortex-a9"
+            goarch: "arm"
+            goarm: "7"
+          - target: "x86"
+            subtarget: "64"
+            arch: "x86_64"
+            goarch: "amd64"
+          - target: "x86"
+            subtarget: "generic"
+            arch: "i386_pentium4"
+            goarch: "386"
+            go386: "sse2"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve OpenWrt SDK tag & package extension
+        id: owrt
+        shell: bash
+        env:
+          BRANCH: ${{ matrix.openwrt_branch }}
+          ARCH_NAME: ${{ matrix.spec.arch }}
+          VER_24: ${{ inputs.openwrt_24_version || '24.10.8' }}
+          VER_25: ${{ inputs.openwrt_25_version || '25.12.6' }}
+        run: |
+          set -euo pipefail
+          if [ "$BRANCH" = "24.10" ]; then
+            ver="$VER_24"
+            ext="ipk"
+            short="24"
+          else
+            ver="$VER_25"
+            ext="apk"
+            short="25"
+          fi
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "pkg_ext=$ext" >> "$GITHUB_OUTPUT"
+          echo "major=$short" >> "$GITHUB_OUTPUT"
+          echo "sdk_arch=${ARCH_NAME}-${ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.20.14"
+          cache: true
+          cache-dependency-path: backend/golang/go.sum
+
+      - name: Cross-compile CFScanner and record target arch
+        shell: bash
+        env:
+          RUNTIME_ARCH: ${{ matrix.spec.runtime_arch || matrix.spec.output_arch || matrix.spec.arch }}
+          BUILD_GOARCH: ${{ matrix.spec.goarch }}
+          BUILD_GOARM: ${{ matrix.spec.goarm || '' }}
+          BUILD_GOMIPS: ${{ matrix.spec.gomips || '' }}
+          BUILD_GO386: ${{ matrix.spec.go386 || '' }}
+        run: |
+          set -euo pipefail
+          cd backend/golang
+          mkdir -p ../../luci-app-cfscanner/root/usr/bin ../../luci-app-cfscanner/root/usr/share/cfscanner
+
+          env_args=("GOOS=linux" "CGO_ENABLED=0" "GOARCH=${BUILD_GOARCH}")
+          [ -n "${BUILD_GOARM}" ] && env_args+=("GOARM=${BUILD_GOARM}")
+          [ -n "${BUILD_GOMIPS}" ] && env_args+=("GOMIPS=${BUILD_GOMIPS}")
+          [ -n "${BUILD_GO386}" ] && env_args+=("GO386=${BUILD_GO386}")
+
+          env "${env_args[@]}" \
+            go build -trimpath -ldflags="-s -w -buildid=" \
+            -o ../../luci-app-cfscanner/root/usr/bin/cfscanner .
+
+          printf '%s\n' "${RUNTIME_ARCH}" > ../../luci-app-cfscanner/root/usr/share/cfscanner/arch
+          chmod 644 ../../luci-app-cfscanner/root/usr/share/cfscanner/arch
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          chmod 755 ../../luci-app-cfscanner/root/usr/bin/cfscanner-run
+          chmod 755 ../../luci-app-cfscanner/root/etc/init.d/cfscanner
+          chmod 755 ../../luci-app-cfscanner/root/usr/libexec/rpcd/cfscanner
+          if [ -f ../../luci-app-cfscanner/root/etc/uci-defaults/99-luci-app-cfscanner ]; then
+            chmod 644 ../../luci-app-cfscanner/root/etc/uci-defaults/99-luci-app-cfscanner
+          fi
+          file ../../luci-app-cfscanner/root/usr/bin/cfscanner
+          echo "Recorded runtime arch: $(cat ../../luci-app-cfscanner/root/usr/share/cfscanner/arch)"
+
+      - name: Build OpenWrt package
+        uses: openwrt/gh-action-sdk@main
+        env:
+          ARCH: ${{ steps.owrt.outputs.sdk_arch }}
+          FEEDNAME: cfscanner
+          PACKAGES: luci-app-cfscanner
+          V: s
+
+      - name: Collect and rename package artifact
+        shell: bash
+        env:
+          PKG_EXT: ${{ steps.owrt.outputs.pkg_ext }}
+          OWRT_MAJOR: ${{ steps.owrt.outputs.major }}
+          PKG_VER: ${{ needs.test-go.outputs.pkg_version }}
+          PKG_REL: ${{ needs.test-go.outputs.pkg_release }}
+          OUT_ARCH: ${{ matrix.spec.output_arch || matrix.spec.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          found="$(find bin/packages -type f \( -name "luci-app-cfscanner_*.${PKG_EXT}" -o -name "luci-app-cfscanner-*.${PKG_EXT}" \) | head -n 1)"
+          if [ -z "$found" ]; then
+            echo "::error::No luci-app-cfscanner .${PKG_EXT} found under bin/packages."
+            find bin/packages -type f -name "*.${PKG_EXT}" -print || true
+            exit 1
+          fi
+          out_name="luci-app-cfscanner-v${PKG_VER}-r${PKG_REL}-openwrt${OWRT_MAJOR}-${OUT_ARCH}.${PKG_EXT}"
+          cp -v "$found" "dist/${out_name}"
+          ls -lh "dist/${out_name}"
+
+      - name: Upload package artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-openwrt${{ steps.owrt.outputs.major }}-${{ matrix.spec.target }}-${{ matrix.spec.subtarget }}-${{ matrix.spec.output_arch || matrix.spec.arch }}
+          path: dist/*.${{ steps.owrt.outputs.pkg_ext }}
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [test-go, build]
+    if: always() && !cancelled() && needs.test-go.result == 'success' && (github.event_name == 'push' || inputs.publish_release != false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download built package artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pkg-openwrt*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate checksums & release notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.test-go.outputs.release_tag }}
+          BUILD_RESULT: ${{ needs.build.result }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(release-assets/*.ipk release-assets/*.apk)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No .ipk or .apk packages available to publish."
+            exit 1
+          fi
+
+          (
+            cd release-assets
+            shopt -s nullglob
+            pkgs=(*.ipk *.apk)
+            sha256sum "${pkgs[@]}" > SHA256SUMS.txt
+          )
+
+          cat > release-notes.md <<EOF
+          ## CFScanner ${RELEASE_TAG}
+
+          - Multi-architecture builds for **OpenWrt 24.10 (\`.ipk\`)** and **OpenWrt 25.12 (\`.apk\`)**: \`mipsel_24kc\`, \`mips_24kc\`, \`aarch64_cortex-a53\`, \`aarch64_generic\`, \`arm_cortex-a7_neon-vfpv4\`, \`arm_cortex-a9\`, \`x86_64\`, and \`i386_pentium4\`.
+          - **Xray-core updater** detects target OpenWrt architecture accurately (prioritizing MIPS \`softfloat\` archives with automatic fallback).
+          - Fixed **Pause / Resume** reliability (early \`SIGUSR1\` handler, faster Xray shutdown, BusyBox-safe \`sleep\`, longer timeouts) and removed routine Dismiss banners on the Dashboard.
+          - Supports **Import from Link**, \`TLS Security\`, \`TLS SNI\`, and \`ws\` / \`grpc\` / \`httpupgrade\` transports (\`tcp\` transport removed).
+
+          ### Included Assets
+          EOF
+
+          (
+            cd release-assets
+            shopt -s nullglob
+            for f in *.ipk *.apk; do
+              printf -- '- `%s`\n' "$f" >> ../release-notes.md
+            done
+          )
+
+          if [ "$BUILD_RESULT" != "success" ]; then
+            printf '\n> Note: One or more matrix targets failed during this run. Check the Actions summary for details.\n' >> release-notes.md
+          fi
+
+          cat release-notes.md
+          ls -lh release-assets
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.test-go.outputs.release_tag }}
+          name: "CFScanner ${{ needs.test-go.outputs.release_tag }}"
+          body_path: release-notes.md
+          draft: false
+          prerelease: false
+          make_latest: "true"
+          fail_on_unmatched_files: false
+          files: |
+            release-assets/*.ipk
+            release-assets/*.apk
+            release-assets/SHA256SUMS.txt
